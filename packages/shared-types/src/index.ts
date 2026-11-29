@@ -454,6 +454,7 @@ export interface IHistoryMemberGame {
 }
 
 // 참여 랭킹 한 줄 — 승패가 아니라 참여(출석·게임 수) 기준. 0회 멤버도 포함(멤버 색인 겸용)
+// 날짜 기간(from·to)을 골라 조회하면 그 기간에 안 나온 사람은 빠진다
 export interface IHistoryRankingEntry {
   memberId: string;
   name: string;

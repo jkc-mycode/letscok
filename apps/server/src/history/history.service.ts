@@ -118,9 +118,10 @@ export class HistoryService {
 
   // 참여 랭킹 — 전체 모임원의 출석·게임 수 순위 (멤버 색인 겸용이라 0회도 포함해 맨 아래로)
   // months 지정 시 최근 N개월 출석만 집계 (전체 vs 요즘 활발한 사람 구분용)
-  async getRanking(months?: number): Promise<IHistoryRankingEntry[]> {
-    let since: Date | undefined;
-    if (months) {
+  // range 지정 시 그 날짜 사이(양 끝 포함) 모임만 집계하고, 그 기간에 안 나온 사람은 뺀다(하루만 골라도 0회 줄이 길게 붙지 않게)
+  async getRanking(months?: number, range?: { from: Date; to: Date }): Promise<IHistoryRankingEntry[]> {
+    let since: Date | undefined = range?.from;
+    if (!range && months) {
       since = new Date();
       since.setMonth(since.getMonth() - months);
     }
@@ -132,10 +133,11 @@ export class HistoryService {
         where: { deletedAt: null },
         orderBy: { name: 'asc' },
       }),
-      memberAttendanceStats(this.prisma, { since }),
+      memberAttendanceStats(this.prisma, { since, until: range?.to }),
     ]);
 
     return members
+      .filter((member) => !range || byMember.has(member.id))
       .map((member) => {
         const agg = byMember.get(member.id);
         return {
@@ -155,6 +157,17 @@ export class HistoryService {
           b.totalGames - a.totalGames ||
           a.name.localeCompare(b.name, 'ko'), // 동률은 이름순으로 안정 정렬
       );
+  }
+
+  // 모임이 있던 날짜 — 랭킹의 기간 달력에 점으로 표시한다. 콕 확인한 출석이 한 명이라도 있는 날만(랭킹에 잡히는 날과 같게)
+  async listSessionDates(): Promise<string[]> {
+    const sessions = await this.prisma.session.findMany({
+      where: { attendances: { some: COUNTED_ATTENDANCE } },
+      select: { date: true },
+      distinct: ['date'],
+      orderBy: { date: 'asc' },
+    });
+    return sessions.map((session) => toDateString(session.date));
   }
 
   // 개인 전적 — 누적 출석/게임 + 함께 뛴 파트너 top 5 + 최근 모임별 게임 수

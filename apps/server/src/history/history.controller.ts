@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   DefaultValuePipe,
   Get,
@@ -18,6 +19,24 @@ import {
 } from '@letscok/shared-types';
 import { AdminGuard } from '../common/guards/admin.guard';
 import { HistoryService } from './history.service';
+
+// 'YYYY-MM-DD' 를 모임 날짜(@db.Date)와 비교할 값으로 — 형식이 다르거나 없는 날짜(2월 30일)는 거절
+function parseDay(value: string): Date {
+  const date = new Date(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new BadRequestException('날짜는 2026-11-05 형식으로 보내주세요.');
+  }
+  return date;
+}
+
+// 기간은 시작일과 끝일을 같이 보내야 한다 — 둘 다 없으면 기간 없음
+function parseRange(from?: string, to?: string): { from: Date; to: Date } | undefined {
+  if (!from && !to) return undefined;
+  if (!from || !to) throw new BadRequestException('시작일과 끝일을 함께 보내주세요.');
+  const range = { from: parseDay(from), to: parseDay(to) };
+  if (range.from > range.to) throw new BadRequestException('시작일이 끝일보다 늦어요.');
+  return range;
+}
 
 // 히스토리/전적은 운영진 전용 (공개 범위 결정 2026-07-09)
 @Controller('history')
@@ -41,16 +60,26 @@ export class HistoryController {
   }
 
   // 참여 랭킹 — months 생략 시 전체 누적, 지정 시 최근 N개월만
+  // from·to(YYYY-MM-DD, 양 끝 포함)를 같이 보내면 그 기간만 집계하고 months 는 무시한다
   @Get('ranking')
   async getRanking(
     @Query('months', new ParseIntPipe({ optional: true })) months?: number,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ): Promise<IApiResponse<IHistoryRankingEntry[]>> {
     return {
       success: true,
       data: await this.historyService.getRanking(
         months ? Math.min(24, Math.max(1, months)) : undefined,
+        parseRange(from, to),
       ),
     };
+  }
+
+  // 모임이 있던 날짜 목록 — 랭킹 기간 달력의 점 표시용
+  @Get('session-dates')
+  async listSessionDates(): Promise<IApiResponse<string[]>> {
+    return { success: true, data: await this.historyService.listSessionDates() };
   }
 
   @Get('sessions/:id')

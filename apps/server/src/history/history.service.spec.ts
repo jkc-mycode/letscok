@@ -258,6 +258,60 @@ describe('getRanking', () => {
       lastAttendedDate: null,
     });
   });
+
+  it('기간을 고르면 양 끝 날짜를 포함해 그 사이 모임만 세고, 그 기간에 안 나온 사람은 뺀다', async () => {
+    const before = await seedClosedSession('2026-03-04');
+    const first = await seedClosedSession('2026-03-05'); // 시작일 당일
+    const last = await seedClosedSession('2026-03-19'); // 끝일 당일
+    const after = await seedClosedSession('2026-03-20');
+    const both = await seedMember('가둘다');
+    const edge = await seedMember('나끝날');
+    const outside = await seedMember('다기간밖'); // 기간 앞뒤로만 출석
+    await seedMember('라안나옴');
+    await seedAttendance(first.id, both.id, 2);
+    await seedAttendance(last.id, both.id, 1);
+    await seedAttendance(after.id, both.id, 5); // 기간 밖 — 안 센다
+    await seedAttendance(last.id, edge.id, 4);
+    await seedAttendance(before.id, outside.id, 3);
+    await seedAttendance(after.id, outside.id, 3);
+
+    const ranking = await service.getRanking(undefined, { from: new Date('2026-03-05'), to: new Date('2026-03-19') });
+
+    expect(ranking.map((r) => r.name)).toEqual(['가둘다', '나끝날']);
+    expect(ranking[0]).toMatchObject({ totalSessions: 2, totalGames: 3, lastAttendedDate: '2026-03-19' });
+    expect(ranking[1]).toMatchObject({ totalSessions: 1, totalGames: 4 });
+  });
+
+  it('시작일과 끝일이 같으면 그날 하루만 센다', async () => {
+    const day = await seedClosedSession('2026-03-05');
+    const next = await seedClosedSession('2026-03-06');
+    const member = await seedMember('가하루');
+    await seedAttendance(day.id, member.id, 2);
+    await seedAttendance(next.id, member.id, 7);
+
+    const ranking = await service.getRanking(undefined, { from: new Date('2026-03-05'), to: new Date('2026-03-05') });
+
+    expect(ranking).toHaveLength(1);
+    expect(ranking[0]).toMatchObject({ totalSessions: 1, totalGames: 2, lastAttendedDate: '2026-03-05' });
+  });
+});
+
+describe('listSessionDates', () => {
+  it('콕 확인한 출석이 있는 날만 오래된 순으로, 같은 날 두 모임은 한 번만 준다', async () => {
+    const late = await seedClosedSession('2026-03-12');
+    const early = await seedClosedSession('2026-03-05');
+    const sameDay = await seedClosedSession('2026-03-05'); // 여복·남복처럼 같은 날 두 모임
+    await seedClosedSession('2026-03-08'); // 열기만 하고 아무도 안 온 날
+    const unconfirmed = await seedClosedSession('2026-03-09'); // 출석만 하고 콕 확인이 없는 날
+    const member = await seedMember();
+    const other = await seedMember();
+    await seedAttendance(late.id, member.id, 1);
+    await seedAttendance(early.id, member.id, 1);
+    await seedAttendance(sameDay.id, other.id, 1);
+    await seedAttendance(unconfirmed.id, member.id, 0, 'CHECKED_IN', false);
+
+    expect(await service.listSessionDates()).toEqual(['2026-03-05', '2026-03-12']);
+  });
 });
 
 describe('getMemberStats', () => {
