@@ -1,0 +1,54 @@
+import { useRef, type TouchEvent } from 'react';
+
+// 달력 팝업 공용 계산 — 달 칸, 달 넘기기, 좌우로 밀어 넘기기
+
+export const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const SWIPE_MIN_PX = 50; // 달력 위에서 이만큼 옆으로 밀면 달을 넘긴다
+
+export type MonthView = { year: number; month: number }; // month 는 1~12
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+// 'YYYY-MM-DD' — 서버의 모임 날짜와 같은 모양이라 글자 비교로 앞뒤를 가릴 수 있다
+export const dayKey = (year: number, month: number, day: number) => `${year}-${pad(month)}-${pad(day)}`;
+
+// 기기 시간 기준 오늘
+export function todayKey(): string {
+  const now = new Date();
+  return dayKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+// 항상 6주(42칸) — 달마다 5주와 6주가 섞이면 달을 넘길 때 높이가 바뀐다. 그 달이 아닌 칸은 null
+export function monthCells({ year, month }: MonthView): (number | null)[] {
+  const firstWeekday = new Date(year, month - 1, 1).getDay();
+  const daysInMonth = new Date(year, month, 0).getDate();
+  return Array.from({ length: 42 }, (_, i) => {
+    const day = i - firstWeekday + 1;
+    return day >= 1 && day <= daysInMonth ? day : null;
+  });
+}
+
+export function shiftMonth({ year, month }: MonthView, delta: number): MonthView {
+  const index = year * 12 + (month - 1) + delta;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+}
+
+// 좌우로 밀면 달 넘기기(왼쪽으로 밀면 다음 달) — 세로가 더 크면 무시한다(시트 끌어내리기와 스크롤 몫)
+export function useMonthSwipe(onMove: (delta: number) => void) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  return {
+    onTouchStart: (e: TouchEvent) => {
+      const touch = e.touches[0];
+      start.current = e.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+    },
+    onTouchEnd: (e: TouchEvent) => {
+      const from = start.current;
+      start.current = null;
+      if (!from) return;
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - from.x;
+      const dy = touch.clientY - from.y;
+      if (Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy) * 1.5) onMove(dx < 0 ? 1 : -1);
+    },
+  };
+}

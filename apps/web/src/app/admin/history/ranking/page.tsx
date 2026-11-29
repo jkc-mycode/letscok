@@ -6,7 +6,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { AdminGate } from '@/components/admin-gate';
 import { PersonName } from '@/components/badges';
 import { HistoryTabs, historyHref } from '@/components/history-tabs';
+import { CalendarIcon } from '@/components/icons';
 import { InstallPrompt } from '@/components/install-prompt';
+import { Sheet } from '@/components/sheet';
+import { WEEKDAYS, dayKey, monthCells, shiftMonth, todayKey, useMonthSwipe, type MonthView } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 
 // 기간 필터 — months 값이 null이면 전체 누적
@@ -18,6 +21,19 @@ const PERIODS = [
 
 type SortKey = 'sessions' | 'games';
 
+// 달력에서 고른 기간 — 'YYYY-MM-DD', 양 끝 포함. 하루만 고르면 from 과 to 가 같다
+type DateRange = { from: string; to: string };
+
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+// "11월 5일" — 올해가 아니면 "2025년 11월 5일"
+function dayLabel(key: string): string {
+  const [year, month, day] = key.split('-').map(Number);
+  return `${year === new Date().getFullYear() ? '' : `${year}년 `}${month}월 ${day}일`;
+}
+
+const rangeLabel = ({ from, to }: DateRange) => (from === to ? dayLabel(from) : `${dayLabel(from)} ~ ${dayLabel(to)}`);
+
 export default function RankingPage() {
   return (
     <AdminGate title="지난 모임 기록">
@@ -27,26 +43,48 @@ export default function RankingPage() {
 }
 
 function Ranking() {
-  // 기간·정렬은 주소(?months=&sort=)에 적는다 — 사람 전적에서 뒤로 왔을 때 보던 그대로 (게이트 통과 뒤에만 그려져 window를 바로 읽는다)
+  // 기간·정렬은 주소(?months=&from=&to=&sort=)에 적는다 — 사람 전적에서 뒤로 왔을 때 보던 그대로 (게이트 통과 뒤에만 그려져 window를 바로 읽는다)
+  // 달력으로 고른 기간(range)이 있으면 개월 버튼은 꺼진다 — 둘을 같이 쓰지 않는다
+  const [range, setRange] = useState<DateRange | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const from = params.get('from') ?? '';
+    const to = params.get('to') ?? '';
+    return DAY_PATTERN.test(from) && DAY_PATTERN.test(to) && from <= to ? { from, to } : null;
+  });
   const [months, setMonths] = useState<number | null>(() => {
     const value = Number(new URLSearchParams(window.location.search).get('months'));
     return PERIODS.some((p) => p.months === value) ? value : null;
   });
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>(() =>
     new URLSearchParams(window.location.search).get('sort') === 'games' ? 'games' : 'sessions',
   );
   useEffect(() => {
     const params = new URLSearchParams();
-    if (months) params.set('months', String(months));
+    if (range) {
+      params.set('from', range.from);
+      params.set('to', range.to);
+    } else if (months) params.set('months', String(months));
     if (sortKey === 'games') params.set('sort', 'games');
     const query = params.toString();
-    window.history.replaceState(window.history.state, '', `/admin/history/ranking${query ? `?${query}` : ''}`);
-  }, [months, sortKey]);
+    const path = '/admin/history/ranking';
+    const write = () => {
+      // 다른 화면으로 떠나는 뒤로가기에서는 그 화면의 주소를 덮어쓰지 않는다
+      if (window.location.pathname === path) window.history.replaceState(window.history.state, '', `${path}${query ? `?${query}` : ''}`);
+    };
+    write();
+    // 달력 팝업이 닫히면 열 때 쌓은 기록을 한 칸 되돌린다 — 방금 적은 주소가 그 칸과 함께 사라지므로 되돌린 뒤에 다시 적는다
+    window.addEventListener('popstate', write);
+    return () => window.removeEventListener('popstate', write);
+  }, [range, months, sortKey]);
 
   const { data: entries, error } = useApiQuery<IHistoryRankingEntry[]>(
-    `/history/ranking${months ? `?months=${months}` : ''}`,
+    `/history/ranking${range ? `?from=${range.from}&to=${range.to}` : months ? `?months=${months}` : ''}`,
     '랭킹을 불러오지 못했습니다.',
   );
+  // 달력에 점으로 찍을 모임 날짜 — 못 받아도 날짜는 고를 수 있다(점만 없다)
+  const { data: sessionDates } = useApiQuery<string[]>('/history/session-dates', '모임 날짜를 불러오지 못했습니다.');
+  const sessionDaySet = useMemo(() => new Set(sessionDates ?? []), [sessionDates]);
 
   // 정렬 전환은 데이터가 통째로 와 있으므로 재요청 없이 클라이언트에서
   const sorted = useMemo(() => {
@@ -73,18 +111,31 @@ function Ranking() {
 
       <HistoryTabs current="ranking" />
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {PERIODS.map((period) => (
           <button
             key={period.label}
-            onClick={() => setMonths(period.months)}
+            onClick={() => {
+              setRange(null);
+              setMonths(period.months);
+            }}
             className={`tap h-8 rounded-lg border px-3 text-xs font-medium ${
-              months === period.months ? 'border-court text-court' : 'border-line text-dim'
+              !range && months === period.months ? 'border-court text-court' : 'border-line text-dim'
             }`}
           >
             {period.label}
           </button>
         ))}
+        {/* 날짜 고르기 — 고른 뒤에는 버튼에 그 기간이 적힌다. 다시 누르면 바꾸고, 다른 기간 버튼을 누르면 풀린다 */}
+        <button
+          onClick={() => setPickerOpen(true)}
+          className={`tap flex h-8 items-center gap-1 rounded-lg border px-3 text-xs font-medium ${
+            range ? 'border-court text-court' : 'border-line text-dim'
+          }`}
+        >
+          <CalendarIcon size={14} />
+          {range ? rangeLabel(range) : '날짜 선택'}
+        </button>
         <button
           onClick={() => setSortKey((k) => (k === 'sessions' ? 'games' : 'sessions'))}
           className="tap ml-auto h-8 rounded-lg bg-amber/10 px-3 text-xs font-medium text-amber"
@@ -98,7 +149,9 @@ function Ranking() {
         <p className="py-10 text-center text-sm text-dim">불러오는 중...</p>
       )}
       {sorted?.length === 0 && (
-        <p className="py-10 text-center text-sm text-faint">등록된 모임원이 없어요</p>
+        <p className="py-10 text-center text-sm text-faint">
+          {range ? '이 기간에는 출석 기록이 없어요' : '등록된 모임원이 없어요'}
+        </p>
       )}
 
       <div className="flex flex-col gap-2">
@@ -129,6 +182,153 @@ function Ranking() {
           </Link>
         ))}
       </div>
+
+      {pickerOpen && (
+        <DateRangeSheet
+          initial={range}
+          sessionDays={sessionDaySet}
+          onApply={(picked) => {
+            setRange(picked);
+            setPickerOpen(false);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </main>
+  );
+}
+
+// 기간 고르기 달력 — 날짜를 두 번 눌러 시작일과 끝일을 정한다. 같은 날을 두 번 누르면 하루만
+function DateRangeSheet({
+  initial,
+  sessionDays,
+  onApply,
+  onClose,
+}: {
+  initial: DateRange | null;
+  sessionDays: Set<string>; // 모임이 있던 날 — 점으로 표시
+  onApply: (range: DateRange) => void;
+  onClose: () => void;
+}) {
+  const today = useMemo(todayKey, []);
+  const [from, setFrom] = useState<string | null>(initial?.from ?? null);
+  const [to, setTo] = useState<string | null>(initial?.to ?? null);
+  // 고른 기간이 있으면 끝일이 있는 달부터, 없으면 이번 달부터 보여 준다
+  const [view, setView] = useState<MonthView>(() => {
+    const [year, month] = (initial?.to ?? today).split('-').map(Number);
+    return { year, month };
+  });
+  const moveMonth = (delta: number) => setView((v) => shiftMonth(v, delta));
+  const swipe = useMonthSwipe(moveMonth);
+
+  // 첫 번째 누름 = 시작일, 두 번째 = 끝일(시작일보다 앞이면 둘을 바꾼다). 다 고른 뒤 또 누르면 처음부터
+  const pick = (key: string) => {
+    if (!from || to) {
+      setFrom(key);
+      setTo(null);
+    } else if (key < from) {
+      setTo(from);
+      setFrom(key);
+    } else {
+      setTo(key);
+    }
+  };
+
+  // 고른 기간 안의 모임 수 — 점이 찍힌 날을 센다
+  const sessionCount = useMemo(() => {
+    if (!from || !to) return 0;
+    let count = 0;
+    for (const day of sessionDays) if (day >= from && day <= to) count++;
+    return count;
+  }, [sessionDays, from, to]);
+
+  return (
+    <Sheet
+      ariaLabel="기간 고르기"
+      onClose={onClose}
+      header={<h2 className="shrink-0 text-lg font-bold whitespace-nowrap text-court">기간 고르기</h2>}
+      footer={
+        <button
+          onClick={() => from && to && onApply({ from, to })}
+          disabled={!from || !to}
+          className="h-13 w-full rounded-2xl bg-court text-body font-bold text-bg disabled:opacity-40"
+        >
+          {from && to ? '이 기간으로 보기' : '날짜를 골라주세요'}
+        </button>
+      }
+    >
+      <div className="flex items-center justify-between">
+        <button onClick={() => moveMonth(-1)} aria-label="이전 달" className="h-11 w-11 rounded-xl bg-panel2 text-dim">
+          ‹
+        </button>
+        <button
+          onClick={() => {
+            const [year, month] = today.split('-').map(Number);
+            setView({ year, month });
+          }}
+          title="이번 달로"
+          className="h-11 px-3 text-body font-bold"
+        >
+          {view.year}년 {view.month}월
+        </button>
+        <button onClick={() => moveMonth(1)} aria-label="다음 달" className="h-11 w-11 rounded-xl bg-panel2 text-dim">
+          ›
+        </button>
+      </div>
+
+      <div {...swipe} className="grid touch-pan-y grid-cols-7 gap-y-1 text-center">
+        {WEEKDAYS.map((w, i) => (
+          <span key={w} className={`pb-1 text-caption ${i === 0 ? 'text-coral' : i === 6 ? 'text-sky' : 'text-faint'}`}>
+            {w}
+          </span>
+        ))}
+        {monthCells(view).map((day, i) => {
+          if (day === null) return <span key={`blank-${i}`} className="h-11" />;
+          const key = dayKey(view.year, view.month, day);
+          const future = key > today; // 아직 오지 않은 날은 기록이 없다
+          const isEdge = key === from || key === to;
+          const inRange = !!from && !!to && key > from && key < to;
+          return (
+            <button
+              key={key}
+              onClick={() => pick(key)}
+              disabled={future}
+              aria-pressed={isEdge}
+              className={`relative flex h-11 items-center justify-center text-body-sm tabular ${
+                isEdge
+                  ? 'rounded-xl bg-court font-bold text-bg'
+                  : inRange
+                    ? 'bg-court/15 text-ink'
+                    : future
+                      ? 'text-faint opacity-50'
+                      : key === today
+                        ? 'font-bold text-amber'
+                        : 'text-ink'
+              }`}
+            >
+              {day}
+              {sessionDays.has(key) && (
+                <span className={`absolute bottom-1.5 h-1 w-1 rounded-full ${isEdge ? 'bg-bg' : 'bg-court'}`} aria-hidden />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-col gap-1 rounded-xl bg-panel2 px-4 py-3">
+        <p className="text-body-sm font-bold">
+          {!from ? '시작일을 눌러주세요' : !to ? `${dayLabel(from)}부터` : rangeLabel({ from, to })}
+        </p>
+        <p className="text-caption text-dim">
+          {!from
+            ? '점이 찍힌 날이 모임이 있던 날이에요'
+            : !to
+              ? '끝일을 눌러주세요. 같은 날을 한 번 더 누르면 하루만 골라요'
+              : sessionCount > 0
+                ? `이 기간에 모임이 ${sessionCount}일 있었어요`
+                : '이 기간에는 모임이 없었어요'}
+        </p>
+      </div>
+    </Sheet>
   );
 }
