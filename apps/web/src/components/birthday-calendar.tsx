@@ -2,17 +2,16 @@
 
 import { IMemberSummary } from '@letscok/shared-types';
 import { motion } from 'motion/react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { PersonName } from '@/components/badges';
 import { Sheet } from '@/components/sheet';
+import { WEEKDAYS, monthCells, shiftMonth, useMonthSwipe } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 
 // 모임원 생일 캘린더 — 운영진 전용 명단(GET /members)의 생년월일로 그린다 (서버 변경 없음)
 // 게스트는 생년월일을 받지 않는 정책이라 모임원만 나온다
 
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const UPCOMING_DAYS = 30; // 아래 "다가오는 생일" 목록 범위
-const SWIPE_MIN_PX = 50; // 달력 위에서 이만큼 옆으로 밀면 달을 넘긴다
 
 interface Birthday {
   member: IMemberSummary;
@@ -57,7 +56,6 @@ export function BirthdayCalendarModal({ onClose }: { onClose: () => void }) {
   const [view, setView] = useState({ year: today.getFullYear(), month: today.getMonth() + 1 });
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [slide, setSlide] = useState(0); // 마지막으로 넘긴 방향(1=다음 달, -1=이전 달) — 새 달이 그쪽에서 들어온다
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   // 삭제·게스트·생년월일 없는 회원은 제외 (birthDate는 "YYYY-MM-DD")
   const birthdays = useMemo<Birthday[]>(
@@ -92,23 +90,15 @@ export function BirthdayCalendarModal({ onClose }: { onClose: () => void }) {
     [birthdays, today],
   );
 
-  const firstWeekday = new Date(view.year, view.month - 1, 1).getDay();
-  const daysInMonth = new Date(view.year, view.month, 0).getDate();
-  // 항상 6주(42칸)로 그린다 — 달마다 5주/6주가 섞이면 월을 넘길 때 높이가 바뀐다
-  const cells: (number | null)[] = Array.from({ length: 42 }, (_, i) => {
-    const day = i - firstWeekday + 1;
-    return day >= 1 && day <= daysInMonth ? day : null;
-  });
+  const cells = monthCells(view); // 항상 6주(42칸)
   const isThisMonth = view.year === today.getFullYear() && view.month === today.getMonth() + 1;
 
   const moveMonth = (delta: number) => {
     setSelectedDay(null);
     setSlide(delta);
-    setView((v) => {
-      const index = v.year * 12 + (v.month - 1) + delta;
-      return { year: Math.floor(index / 12), month: (index % 12) + 1 };
-    });
+    setView((v) => shiftMonth(v, delta));
   };
+  const swipe = useMonthSwipe(moveMonth);
 
   const selected = selectedDay !== null ? (byDay.get(selectedDay) ?? []) : [];
 
@@ -159,19 +149,7 @@ export function BirthdayCalendarModal({ onClose }: { onClose: () => void }) {
               initial={slide ? { x: slide * 24, opacity: 0 } : false}
               animate={{ x: 0, opacity: 1 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              onTouchStart={(e) => {
-                const touch = e.touches[0];
-                swipeStart.current = e.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
-              }}
-              onTouchEnd={(e) => {
-                const start = swipeStart.current;
-                swipeStart.current = null;
-                if (!start) return;
-                const touch = e.changedTouches[0];
-                const dx = touch.clientX - start.x;
-                const dy = touch.clientY - start.y;
-                if (Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy) * 1.5) moveMonth(dx < 0 ? 1 : -1);
-              }}
+              {...swipe}
               className="grid touch-pan-y grid-cols-7 gap-1 text-center"
             >
               {WEEKDAYS.map((w, i) => (
