@@ -164,7 +164,8 @@ function Ranking() {
             }`}
           >
             <span
-              className={`w-6 shrink-0 text-center font-mono text-sm font-bold ${
+              // 100명부터는 세 자리 순위가 좁은 칸에서 줄바꿈된다 — 목록이 길 때만 칸을 넓혀 이름 자리를 아낀다
+              className={`${sorted.length >= 100 ? 'w-8' : 'w-6'} shrink-0 text-center font-mono text-sm font-bold whitespace-nowrap ${
                 index < 3 && entry.totalSessions > 0 ? 'text-court' : 'text-faint'
               }`}
             >
