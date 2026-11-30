@@ -208,18 +208,20 @@ export function MembersManagerModal({ onClose }: { onClose: () => void }) {
             onClear={() => setQuery('')}
           />
         </div>
-        <div className="mt-3 flex shrink-0 gap-1.5 overflow-x-auto">
+        {/* 폰에서는 4칸이 화면 폭을 똑같이 나눠 갖는다 — 가로 스크롤 상자로 두면 인원 수가 붙은 탭이 화면을 넘어 좌우로 밀리고,
+            누름 영역(.tap 44px)이 줄 아래로 삐져나와 위아래로도 밀렸다. 넓은 화면은 왼쪽에 모아 둔다 */}
+        <div className="mt-3 flex shrink-0 gap-1 sm:gap-1.5">
           {FILTER_TABS.map((tab) => (
             <button
               key={tab.value}
               onClick={() => setFilter(tab.value)}
               aria-pressed={filter === tab.value}
-              className={`tap h-9 shrink-0 rounded-lg px-3 text-body-sm ${
+              className={`tap h-9 min-w-0 flex-1 rounded-lg px-1 text-body-sm whitespace-nowrap sm:flex-none sm:px-3 ${
                 filter === tab.value ? 'bg-court/15 font-bold text-court' : 'bg-panel2 text-dim'
               }`}
             >
               {tab.label}
-              {data && <span className="tabular ml-1 font-mono font-medium">{data.counts[tab.value]}</span>}
+              {data && <span className="tabular ml-1 font-mono text-caption font-medium sm:text-body-sm">{data.counts[tab.value]}</span>}
             </button>
           ))}
         </div>
