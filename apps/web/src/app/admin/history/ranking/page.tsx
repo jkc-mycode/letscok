@@ -4,6 +4,7 @@ import { IHistoryRankingEntry } from '@letscok/shared-types';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { AdminGate } from '@/components/admin-gate';
+import { AttendanceNoticeSheet } from '@/components/attendance-notice-sheet';
 import { PersonName, SameNameTagsProvider } from '@/components/badges';
 import { HistoryTabs, historyHref } from '@/components/history-tabs';
 import { CalendarIcon } from '@/components/icons';
@@ -53,6 +54,7 @@ function Ranking() {
     return PERIODS.some((p) => p.months === value) ? value : null;
   });
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>(() =>
     new URLSearchParams(window.location.search).get('sort') === 'games' ? 'games' : 'sessions',
   );
@@ -112,7 +114,16 @@ function Ranking() {
         <Link href="/admin" className="text-sm text-dim transition-opacity hover:opacity-70">
           ← 운영 화면
         </Link>
-        <h1 className="mt-1 text-2xl font-bold">참여 랭킹</h1>
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold">참여 랭킹</h1>
+          {/* 매달 초 단톡방에 올리는 이달의 출석 글 만들기 */}
+          <button
+            onClick={() => setNoticeOpen(true)}
+            className="tap h-8 shrink-0 rounded-lg border border-line px-3 text-xs font-medium whitespace-nowrap text-dim"
+          >
+            출석 공지 만들기
+          </button>
+        </div>
         <p className="mt-1 text-xs text-faint">승패가 아니라 출석·게임 수 기준이에요</p>
       </header>
 
@@ -216,6 +227,7 @@ function Ranking() {
           onClose={() => setPickerOpen(false)}
         />
       )}
+      {noticeOpen && <AttendanceNoticeSheet onClose={() => setNoticeOpen(false)} />}
     </main>
   );
 }
