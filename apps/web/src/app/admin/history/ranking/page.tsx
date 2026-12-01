@@ -9,7 +9,19 @@ import { HistoryTabs, historyHref } from '@/components/history-tabs';
 import { CalendarIcon } from '@/components/icons';
 import { InstallPrompt } from '@/components/install-prompt';
 import { Sheet } from '@/components/sheet';
-import { WEEKDAYS, dayKey, monthCells, shiftMonth, todayKey, useMonthSwipe, type MonthView } from '@/lib/calendar';
+import {
+  WEEKDAYS,
+  dayKey,
+  dayLabel,
+  monthCells,
+  parseDateRange,
+  rangeLabel,
+  shiftMonth,
+  todayKey,
+  useMonthSwipe,
+  type DateRange,
+  type MonthView,
+} from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 
 // 기간 필터 — months 값이 null이면 전체 누적
@@ -20,19 +32,6 @@ const PERIODS = [
 ] as const;
 
 type SortKey = 'sessions' | 'games';
-
-// 달력에서 고른 기간 — 'YYYY-MM-DD', 양 끝 포함. 하루만 고르면 from 과 to 가 같다
-type DateRange = { from: string; to: string };
-
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-// "11월 5일" — 올해가 아니면 "2025년 11월 5일"
-function dayLabel(key: string): string {
-  const [year, month, day] = key.split('-').map(Number);
-  return `${year === new Date().getFullYear() ? '' : `${year}년 `}${month}월 ${day}일`;
-}
-
-const rangeLabel = ({ from, to }: DateRange) => (from === to ? dayLabel(from) : `${dayLabel(from)} ~ ${dayLabel(to)}`);
 
 export default function RankingPage() {
   return (
@@ -47,9 +46,7 @@ function Ranking() {
   // 달력으로 고른 기간(range)이 있으면 개월 버튼은 꺼진다 — 둘을 같이 쓰지 않는다
   const [range, setRange] = useState<DateRange | null>(() => {
     const params = new URLSearchParams(window.location.search);
-    const from = params.get('from') ?? '';
-    const to = params.get('to') ?? '';
-    return DAY_PATTERN.test(from) && DAY_PATTERN.test(to) && from <= to ? { from, to } : null;
+    return parseDateRange(params.get('from'), params.get('to'));
   });
   const [months, setMonths] = useState<number | null>(() => {
     const value = Number(new URLSearchParams(window.location.search).get('months'));
@@ -158,7 +155,7 @@ function Ranking() {
         {sorted?.map((entry, index) => (
           <Link
             key={entry.memberId}
-            href={historyHref(`/admin/history/members/${entry.memberId}`, 'ranking')}
+            href={historyHref(`/admin/history/members/${entry.memberId}`, 'ranking', range ?? (months ? { months } : null))}
             className={`flex items-center gap-2 rounded-xl border bg-panel p-3 transition-colors hover:bg-panel2 ${
               entry.totalSessions === 0 ? 'border-line opacity-60' : 'border-line'
             }`}

@@ -12,6 +12,24 @@ const pad = (n: number) => String(n).padStart(2, '0');
 // 'YYYY-MM-DD' — 서버의 모임 날짜와 같은 모양이라 글자 비교로 앞뒤를 가릴 수 있다
 export const dayKey = (year: number, month: number, day: number) => `${year}-${pad(month)}-${pad(day)}`;
 
+// 달력에서 고른 기간 — 'YYYY-MM-DD', 양 끝 포함. 하루만 고르면 from 과 to 가 같다
+export type DateRange = { from: string; to: string };
+
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+// 주소에서 읽은 값으로 기간을 만든다 — 모양이 다르거나 앞뒤가 바뀌었으면 기간 없음
+export function parseDateRange(from: string | null, to: string | null): DateRange | null {
+  return from && to && DAY_PATTERN.test(from) && DAY_PATTERN.test(to) && from <= to ? { from, to } : null;
+}
+
+// "11월 5일" — 올해가 아니면 "2025년 11월 5일"
+export function dayLabel(key: string): string {
+  const [year, month, day] = key.split('-').map(Number);
+  return `${year === new Date().getFullYear() ? '' : `${year}년 `}${month}월 ${day}일`;
+}
+
+export const rangeLabel = ({ from, to }: DateRange) => (from === to ? dayLabel(from) : `${dayLabel(from)} ~ ${dayLabel(to)}`);
+
 // 기기 시간 기준 오늘
 export function todayKey(): string {
   const now = new Date();

@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { AdminGate } from '@/components/admin-gate';
 import { GenderMarker, GradeBadge, GuestMark } from '@/components/badges';
-import { HistoryBackLink, historyHref } from '@/components/history-tabs';
+import { HistoryBackLink, historyHref, useHistoryPeriod } from '@/components/history-tabs';
 import { InstallPrompt } from '@/components/install-prompt';
+import { rangeLabel } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 import { sessionTag } from '@/lib/session-report';
 
@@ -20,7 +21,10 @@ export default function MemberStatsPage() {
 
 function MemberStats() {
   const { id } = useParams<{ id: string }>();
-  const { data: stats, error } = useApiQuery<IHistoryMemberStats>(`/history/members/${id}`, '전적을 불러오지 못했습니다.');
+  // 랭킹에서 기간을 고르고 들어왔으면 그 기간의 기록만 — 없으면 전체 기록에 최근 모임 10개
+  const period = useHistoryPeriod();
+  const query = !period ? '' : 'months' in period ? `?months=${period.months}` : `?from=${period.from}&to=${period.to}`;
+  const { data: stats, error } = useApiQuery<IHistoryMemberStats>(`/history/members/${id}${query}`, '전적을 불러오지 못했습니다.');
 
   return (
     <main className="fade-in mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-5 p-6">
@@ -35,6 +39,11 @@ function MemberStats() {
             {stats.isGuest && <GuestMark size="full" />}
           </div>
         )}
+        {period && (
+          <p className="mt-1 text-xs text-court">
+            {'months' in period ? `최근 ${period.months}개월` : rangeLabel(period)} 기록
+          </p>
+        )}
       </header>
 
       {error && <p className="py-10 text-center text-sm text-coral">{error}</p>}
@@ -47,8 +56,8 @@ function MemberStats() {
           {/* 누적 요약 */}
           <section className="grid grid-cols-3 gap-2">
             {[
-              { label: '총 출석', value: `${stats.totalSessions}회` },
-              { label: '총 게임', value: `${stats.totalGames}판` },
+              { label: period ? '출석' : '총 출석', value: `${stats.totalSessions}회` },
+              { label: period ? '게임' : '총 게임', value: `${stats.totalGames}판` },
               { label: '최근 출석', value: stats.lastAttendedDate ?? '없음' },
             ].map((item) => (
               <div
@@ -66,13 +75,13 @@ function MemberStats() {
           <section>
             <h2 className="pb-2 text-sm font-bold text-court">함께 뛴 사람 top 5</h2>
             {stats.topPartners.length === 0 && (
-              <p className="py-6 text-center text-sm text-faint">아직 함께 뛴 기록이 없어요</p>
+              <p className="py-6 text-center text-sm text-faint">{period ? '이 기간에 함께 뛴 기록이 없어요' : '아직 함께 뛴 기록이 없어요'}</p>
             )}
             <div className="flex flex-col gap-2">
               {stats.topPartners.map((partner, index) => (
                 <Link
                   key={partner.memberId}
-                  href={historyHref(`/admin/history/members/${partner.memberId}`, 'member')}
+                  href={historyHref(`/admin/history/members/${partner.memberId}`, 'member', period)}
                   className="flex items-center gap-3 rounded-xl bg-panel p-3 transition-colors hover:bg-panel2"
                 >
                   <span className="w-4 text-center text-xs font-bold text-faint">{index + 1}</span>
@@ -86,7 +95,7 @@ function MemberStats() {
           </section>
 
           <section>
-            <h2 className="pb-2 text-sm font-bold text-amber">최근 모임</h2>
+            <h2 className="pb-2 text-sm font-bold text-amber">{period ? '이 기간의 모임' : '최근 모임'}</h2>
             {stats.recentSessions.length === 0 && (
               <p className="py-6 text-center text-sm text-faint">출석 기록이 없어요</p>
             )}

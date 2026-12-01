@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { parseDateRange, type DateRange } from '@/lib/calendar';
 
 // 히스토리 허브 상단 탭 — /admin/history(모임 목록)와 /admin/history/ranking(참여 랭킹)을 오간다
 export function HistoryTabs({ current }: { current: 'sessions' | 'ranking' }) {
@@ -39,8 +40,27 @@ const FROM_BACK: Record<HistoryFrom, { label: string; href: string }> = {
   member: { label: '이전 전적', href: '/admin/history' },
 };
 
-export function historyHref(path: string, from: HistoryFrom) {
-  return `${path}?from=${from}`;
+// 랭킹에서 고른 기간 — 달력으로 고른 날짜 또는 최근 N개월. 개인 전적이 같은 기간의 기록만 보여 주게 주소로 넘긴다
+export type HistoryPeriod = DateRange | { months: number };
+
+// 기간은 since·until·months 로 적는다 — from 은 출발 화면이 이미 쓴다
+export function historyHref(path: string, from: HistoryFrom, period?: HistoryPeriod | null) {
+  const params = new URLSearchParams({ from });
+  if (period && 'months' in period) params.set('months', String(period.months));
+  else if (period) {
+    params.set('since', period.from);
+    params.set('until', period.to);
+  }
+  return `${path}?${params}`;
+}
+
+// 주소에 적힌 기간 — 없거나 값이 이상하면 null(전체 기록)
+export function useHistoryPeriod(): HistoryPeriod | null {
+  const params = useSearchParams();
+  const range = parseDateRange(params.get('since'), params.get('until'));
+  if (range) return range;
+  const months = Number(params.get('months'));
+  return Number.isInteger(months) && months >= 1 && months <= 24 ? { months } : null;
 }
 
 // 상세 화면의 뒤로 — 기록 안에서 들어왔으면 브라우저 뒤로와 같게 바로 전 화면으로(목록 쪽수·랭킹 기간·정렬은 그 화면 주소에 남아 있다)
