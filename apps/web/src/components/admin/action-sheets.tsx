@@ -1,13 +1,13 @@
 'use client';
 
-import { GAME_SIZE, IAttendance, IGame, IReplaceGamePlayerDto } from '@letscok/shared-types';
+import { GAME_SIZE, IAttendance, IGame, IReplaceGamePlayerDto, ISessionWaiver } from '@letscok/shared-types';
 import { useState } from 'react';
 import { Sheet } from '@/components/sheet';
 import { GradeBadge, PersonName } from '@/components/badges';
 import { MegaphoneIcon } from '@/components/icons';
 import { CallButton } from '@/components/admin/board-ui';
 import { ConfirmButton } from '@/components/confirm-button';
-import { GamesWaitText, placeChip, RosterPerson } from '@/components/admin/waiting-rows';
+import { GamesWaitText, placeChip, RosterPerson, WAIVER_LABEL } from '@/components/admin/waiting-rows';
 import { RosterSort, RosterSortSelect, sortCandidates } from '@/components/admin/roster-sort';
 
 // 보드에서 여는 시트 — 카드·명단 [⋯], 빈칸 채우기, 선수 교체
@@ -312,10 +312,14 @@ export type AttendanceChange = 'rest' | 'resume' | 'leave' | 'shuttle/cancel';
 
 export function WaitingActionSheet({
   attendance,
+  waiver,
+  onWaiver,
   onChange,
   onClose,
 }: {
   attendance: IAttendance;
+  waiver?: ISessionWaiver; // 오늘 쓸 수 있는(또는 오늘 쓴) 콕 면제권
+  onWaiver: (attendanceId: string, use: boolean) => void;
   onChange: (change: AttendanceChange) => void; // 화면에 먼저 반영하고 서버로 보낸다(보드가 맡음)
   onClose: () => void;
 }) {
@@ -351,6 +355,30 @@ export function WaitingActionSheet({
         className={`${row} bg-panel2`}
         idleCls="text-ink"
       />
+      {/* 콕 확인을 먼저 눌러 버렸을 때도 여기서 면제권 사용을 기록하거나 되돌린다 */}
+      {waiver &&
+        (waiver.used ? (
+          <ConfirmButton
+            label={`${WAIVER_LABEL[waiver.kind]} 사용함 — 누르면 사용 취소`}
+            confirmLabel="한 번 더 누르면 사용 취소"
+            onConfirm={() => {
+              onWaiver(attendance.id, false);
+              onClose();
+            }}
+            className={row}
+            idleCls="bg-gold/15 text-gold"
+          />
+        ) : (
+          <button
+            onClick={() => {
+              onWaiver(attendance.id, true);
+              onClose();
+            }}
+            className={`${row} bg-gold/15 text-gold`}
+          >
+            {WAIVER_LABEL[waiver.kind]} 사용 — 오늘 쓴 것으로 기록
+          </button>
+        ))}
       {resting && (
         <button onClick={() => act('resume')} className={`${row} bg-sky/10 text-sky`}>
           복귀 — 대기로 돌아가기(대기 시간 이어서)

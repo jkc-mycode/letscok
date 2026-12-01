@@ -84,6 +84,11 @@ export class RealtimeService implements OnModuleDestroy {
     this.gateway.emitMemosChanged(sessionId);
   }
 
+  // 면제권 사용이 바뀌었다는 신호만 — 면제권은 운영진만 보므로 현황에 싣지 않는다
+  notifyWaiversChanged(sessionId: string): void {
+    this.gateway.emitWaiversChanged(sessionId);
+  }
+
   // 대회가 바뀌었다는 신호만 — 받은 화면이 대회 현황을 다시 읽는다
   notifyTournamentChanged(): void {
     this.gateway.emitTournamentChanged();

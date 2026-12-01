@@ -1,6 +1,6 @@
 'use client';
 
-import { ISessionSnapshot } from '@letscok/shared-types';
+import { ISessionSnapshot, ISessionWaiver } from '@letscok/shared-types';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoginGate, useAdminAuth } from '@/components/admin-gate';
@@ -78,7 +78,7 @@ function Board({ onLogout }: { onLogout: () => void }) {
     setBoardId(id);
     window.history.replaceState(window.history.state, '', id ? `/admin?session=${encodeURIComponent(id)}` : '/admin');
   };
-  const { snapshot, noSession, failed, loading, refetch, memosVersion, selectSession } = useSnapshot({ prefer: boardId });
+  const { snapshot, noSession, failed, loading, refetch, memosVersion, waiversVersion, selectSession } = useSnapshot({ prefer: boardId });
   const { toast, showToast, hideToast } = useToast();
   const [inFlight, setInFlight] = useState(0); // 진행 중인 요청 수 — 팝업 버튼은 이게 0일 때만 켠다
   const busy = inFlight > 0;
@@ -212,6 +212,7 @@ function Board({ onLogout }: { onLogout: () => void }) {
         key={snapshot.session.id}
         snapshot={snapshot}
         memosVersion={memosVersion}
+        waiversVersion={waiversVersion}
         onSelectSession={switchBoard}
         animateIn={!switchedInBoard.current}
         mobileTab={mobileTab}
@@ -240,6 +241,7 @@ type MobileTab = 'courts' | 'queue' | 'waiting' | 'memo';
 function BoardBody({
   snapshot,
   memosVersion,
+  waiversVersion,
   run,
   runParallel,
   busy,
@@ -255,6 +257,7 @@ function BoardBody({
 }: {
   snapshot: ISessionSnapshot;
   memosVersion: number;
+  waiversVersion: number;
   onSelectSession: (id: string) => Promise<void>; // 동시에 연 다른 모임으로 바꿔 보기
   animateIn: boolean; // 처음 들어갈 때만 등장 효과
   mobileTab: MobileTab; // 폰 구역 탭 — 모임을 바꿔도 보던 구역 유지(Board가 들고 있다)
@@ -358,6 +361,29 @@ function BoardBody({
     slotTempOf,
     addRecommended,
   } = useOptimisticBoard({ snapshot, run, runParallel, showToast, hideToast });
+  // 콕 면제권 — 현황에는 없는 운영진 전용 정보라 따로 읽는다. 출석한 사람이 바뀌거나 다른 기기가 사용 처리하면 다시 읽는다
+  const [waivers, setWaivers] = useState<Map<string, ISessionWaiver>>(() => new Map());
+  const [waiversTick, setWaiversTick] = useState(0);
+  const attendeeKey = useMemo(() => attendances.map((a) => a.id).sort().join(), [attendances]);
+  useEffect(() => {
+    let alive = true;
+    api<ISessionWaiver[]>(`/sessions/${session.id}/waivers`, { admin: true })
+      .then((list) => alive && setWaivers(new Map(list.map((waiver) => [waiver.attendanceId, waiver]))))
+      .catch(() => undefined); // 못 읽어도 보드는 그대로 — 면제권 버튼만 안 보인다
+    return () => {
+      alive = false;
+    };
+  }, [session.id, attendeeKey, waiversVersion, waiversTick]);
+  // 누르자마자 버튼을 바꾸고 서버로 보낸다 — 끝나면 서버 값으로 다시 맞춘다(실패하면 되돌아간다)
+  const setWaiverUsed = (attendanceId: string, use: boolean) => {
+    setWaivers((prev) => {
+      const waiver = prev.get(attendanceId);
+      return waiver ? new Map(prev).set(attendanceId, { ...waiver, used: use }) : prev;
+    });
+    void runParallel(() => api(`/attendances/${attendanceId}/waiver`, { method: use ? 'POST' : 'DELETE', admin: true })).then(() =>
+      setWaiversTick((tick) => tick + 1),
+    );
+  };
   // 폰: 조합 카드를 끄는 동안 구역 좌우 넘기기가 끼어들지 않게
   const dndDragging = useRef(false);
   const onDraggingChange = useCallback((dragging: boolean) => {
@@ -654,6 +680,8 @@ function BoardBody({
           <RosterZone
             roster={roster}
             pendingShuttle={pendingShuttle}
+            waivers={waivers}
+            onWaiver={setWaiverUsed}
             leftCount={leftCount}
             selected={selected}
             rosterSort={rosterSort}
@@ -818,6 +846,8 @@ function BoardBody({
         {actionTarget && (
           <WaitingActionSheet
             attendance={actionTarget}
+            waiver={waivers.get(actionTarget.id)}
+            onWaiver={setWaiverUsed}
             onChange={(change) => changeAttendance(actionTarget.id, change)}
             onClose={() => setActionId(null)}
           />

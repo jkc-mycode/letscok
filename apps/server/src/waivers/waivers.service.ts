@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { IIssueShuttleWaiversDto, IShuttleWaiver } from '@letscok/shared-types';
+import { IIssueShuttleWaiversDto, ISessionWaiver, IShuttleWaiver } from '@letscok/shared-types';
 import { toDateString } from '../common/utils/date.util';
 import { nameTagsOf } from '../common/utils/member-stats';
 import { PrismaService } from '../prisma/prisma.service';
@@ -55,6 +55,33 @@ export class WaiversService {
     return this.find({ validFrom });
   }
 
+  // 관제판용 — 이 모임 출석자 중 오늘 쓸 수 있는 면제권과 오늘 쓴 면제권. 없는 사람은 결과에 없다
+  async forSession(sessionId: string): Promise<ISessionWaiver[]> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      include: { attendances: { select: { id: true, memberId: true } } },
+    });
+    if (!session) throw new NotFoundException('모임을 찾을 수 없습니다.');
+    const attendanceOf = new Map(session.attendances.map((attendance) => [attendance.memberId, attendance.id]));
+    const waivers = await this.prisma.shuttleWaiver.findMany({
+      where: {
+        memberId: { in: [...attendanceOf.keys()] },
+        OR: [
+          { usedAttendanceId: { in: [...attendanceOf.values()] } },
+          { usedAttendanceId: null, validFrom: { lte: session.date }, validUntil: { gte: session.date } },
+        ],
+      },
+      orderBy: { validUntil: 'desc' }, // 기간이 겹치면 먼저 끝나는 것이 뒤에 와서 남는다(use 가 고르는 것과 같게)
+    });
+    const byAttendance = new Map<string, ISessionWaiver>();
+    for (const waiver of waivers) {
+      const attendanceId = attendanceOf.get(waiver.memberId) as string;
+      if (byAttendance.get(attendanceId)?.used) continue; // 오늘 쓴 것이 있으면 그것을 보여 준다
+      byAttendance.set(attendanceId, { attendanceId, kind: waiver.kind, used: waiver.usedAttendanceId === attendanceId });
+    }
+    return [...byAttendance.values()];
+  }
+
   // 사용 — 그날 출석에 묶는다. 모임 날짜가 사용 기간 안이고 아직 안 쓴 면제권이어야 한다
   async use(attendanceId: string): Promise<IShuttleWaiver> {
     const attendance = await this.prisma.attendance.findUnique({ where: { id: attendanceId }, include: { session: true, usedWaiver: true } });
@@ -72,7 +99,7 @@ export class WaiversService {
         data: { usedAttendanceId: attendanceId },
       });
       if (count === 0) throw new ConflictException('방금 다른 기기에서 사용 처리했습니다.');
-      this.realtime.broadcastSnapshot(attendance.sessionId);
+      this.realtime.notifyWaiversChanged(attendance.sessionId);
     }
     const [used] = await this.find({ usedAttendanceId: attendanceId });
     return used;
@@ -83,7 +110,7 @@ export class WaiversService {
     const attendance = await this.prisma.attendance.findUnique({ where: { id: attendanceId } });
     if (!attendance) throw new NotFoundException('출석 정보를 찾을 수 없습니다.');
     const { count } = await this.prisma.shuttleWaiver.updateMany({ where: { usedAttendanceId: attendanceId }, data: { usedAttendanceId: null } });
-    if (count > 0) this.realtime.broadcastSnapshot(attendance.sessionId);
+    if (count > 0) this.realtime.notifyWaiversChanged(attendance.sessionId);
   }
 
   private async find(where: object): Promise<IShuttleWaiver[]> {

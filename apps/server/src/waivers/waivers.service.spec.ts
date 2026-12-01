@@ -6,7 +6,7 @@ import { WaiversService } from './waivers.service';
 // 콕 면제권 통합 테스트 — 실제 Prisma+테스트 DB로 발급·사용·취소를 검증
 
 const prisma = new PrismaService();
-const realtime = { broadcastSnapshot: () => undefined } as unknown as RealtimeService;
+const realtime = { notifyWaiversChanged: () => undefined } as unknown as RealtimeService;
 const service = new WaiversService(prisma, realtime);
 
 const DECEMBER = { validFrom: '2026-12-01', validUntil: '2026-12-31' };
@@ -69,6 +69,34 @@ describe('issue', () => {
     await expect(
       service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }, { memberId: member.id, kind: 'FULL' }] }),
     ).rejects.toThrow('같은 사람이 두 번');
+  });
+});
+
+describe('forSession', () => {
+  it('오늘 쓸 수 있는 면제권과 오늘 쓴 면제권만 주고, 기간 밖이거나 다른 날 쓴 것은 뺀다', async () => {
+    const [usable, usedToday, usedBefore, expired, none] = await Promise.all(['가', '나', '다', '라', '마'].map(seedMember));
+    await service.issue({
+      ...DECEMBER,
+      grants: [
+        { memberId: usable.id, kind: 'FULL' },
+        { memberId: usedToday.id, kind: 'ONE' },
+        { memberId: usedBefore.id, kind: 'ONE' },
+      ],
+    });
+    await service.issue({ validFrom: '2026-11-01', validUntil: '2026-11-30', grants: [{ memberId: expired.id, kind: 'ONE' }] });
+    await service.use((await seedAttendance(usedBefore.id, '2026-12-03')).id);
+    const session = await prisma.session.create({ data: { date: new Date('2026-12-10') } });
+    const attend = (memberId: string) => prisma.attendance.create({ data: { sessionId: session.id, memberId } });
+    const [a, b] = [await attend(usable.id), await attend(usedToday.id)];
+    for (const member of [usedBefore, expired, none]) await attend(member.id);
+    await service.use(b.id);
+
+    const result = await service.forSession(session.id);
+
+    expect(result.sort((x, y) => x.kind.localeCompare(y.kind))).toEqual([
+      { attendanceId: a.id, kind: 'FULL', used: false },
+      { attendanceId: b.id, kind: 'ONE', used: true },
+    ]);
   });
 });
 

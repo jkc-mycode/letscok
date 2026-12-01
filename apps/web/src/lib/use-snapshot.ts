@@ -39,6 +39,7 @@ interface SnapshotState {
   loading: boolean;
   refetch: () => Promise<void>;
   memosVersion: number; // 운영 메모가 바뀐 신호를 받을 때마다 +1 — 메모 패널은 이때만 다시 읽는다
+  waiversVersion: number; // 면제권 사용이 바뀐 신호를 받을 때마다 +1 — 관제판은 이때 다시 읽는다
   selectSession: (id: string) => Promise<void>; // 동시에 연 다른 모임으로 바꿔 보기
 }
 
@@ -50,6 +51,7 @@ export function useSnapshot({ byMember = false, prefer = null }: { byMember?: bo
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [memosVersion, setMemosVersion] = useState(0);
+  const [waiversVersion, setWaiversVersion] = useState(0);
   const socketRef = useRef<Socket | null>(null);
   const lastFetchAt = useRef(0); // 마지막 조회를 시작한 시각 — 첫 접속 때 방금 한 조회를 또 하지 않게
   const sessionIdRef = useRef<string | null>(null); // connect 핸들러가 최신 세션 id를 참조
@@ -105,6 +107,7 @@ export function useSnapshot({ byMember = false, prefer = null }: { byMember?: bo
       setNoSession(false);
     });
     socket.on(SocketEvents.MEMOS_CHANGED, () => setMemosVersion((v) => v + 1));
+    socket.on(SocketEvents.WAIVERS_CHANGED, () => setWaiversVersion((v) => v + 1));
     // 동시에 연 다른 모임이 남아 있을 수 있어 바로 "모임 전"으로 두지 않고 다시 읽는다(없으면 404 → 모임 전)
     socket.on(SocketEvents.SESSION_CLOSED, (payload?: { sessionId?: string }) => {
       if (payload?.sessionId && payload.sessionId !== sessionIdRef.current) return;
@@ -142,7 +145,7 @@ export function useSnapshot({ byMember = false, prefer = null }: { byMember?: bo
     [load],
   );
 
-  return { snapshot, noSession, failed, loading, refetch, memosVersion, selectSession };
+  return { snapshot, noSession, failed, loading, refetch, memosVersion, waiversVersion, selectSession };
 }
 
 // 경과 시간 표시용 1초 틱

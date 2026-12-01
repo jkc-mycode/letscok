@@ -1,6 +1,6 @@
 'use client';
 
-import { IAttendance, IMember } from '@letscok/shared-types';
+import { IAttendance, IMember, ISessionWaiver, ShuttleWaiverKind } from '@letscok/shared-types';
 import { usePersonDrag } from '@/components/board-dnd';
 import { PersonName } from '@/components/badges';
 import { MotionCard } from '@/components/motion-card';
@@ -55,12 +55,19 @@ export function placeChip(attendance: IAttendance, placeLabel?: string): { text:
 
 // 콕 확인 대기 행 — [콕 확인] 버튼만 누른다 (행 전체를 버튼으로 두면 스크롤하다 스친 행이 확인돼 버린다)
 // 확인 전에는 게임 배정이 막히므로 선택 체크박스는 없다
+// 콕 면제권 이름 — 관제판 줄과 [⋯] 시트가 같이 쓴다
+export const WAIVER_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제권', ONE: '1개 면제권' };
+
 export function ShuttleRow({
   attendance,
+  waiver,
   run,
   onConfirm,
+  onWaiver,
 }: {
   attendance: IAttendance;
+  waiver?: ISessionWaiver; // 오늘 쓸 수 있는(또는 오늘 쓴) 콕 면제권
+  onWaiver: (attendanceId: string, use: boolean) => void;
   run: (a: () => Promise<unknown>, lockKey?: string) => Promise<void>;
   onConfirm: (attendanceId: string) => void; // 누르자마자 명단으로(잠금 없이 — 연달아 눌러도 모두 처리)
 }) {
@@ -69,6 +76,26 @@ export function ShuttleRow({
   return (
     <MotionCard className="flex min-h-11 items-center gap-2 rounded-[10px] bg-amber/10 py-1.5 pr-1.5 pl-2.5 text-body-sm transition-colors">
       <PersonName person={member} nameClassName="shrink-0 whitespace-nowrap font-medium" crown guest="auto" />
+      {/* 콕 면제권 — 쓴다고 하면 눌러서 기록하고 콕 확인을 누른다. 쓴 것을 되돌릴 때는 두 번 */}
+      {waiver &&
+        (waiver.used ? (
+          <ConfirmButton
+            label="면제권 사용 ✓"
+            confirmLabel="사용 취소"
+            title="콕 면제권을 썼어요 — 두 번 누르면 취소"
+            onConfirm={() => onWaiver(attendance.id, false)}
+            className="tap h-8 min-w-0 shrink truncate rounded-lg px-2 text-caption font-bold"
+            idleCls="bg-gold text-bg"
+          />
+        ) : (
+          <button
+            onClick={() => onWaiver(attendance.id, true)}
+            title="콕 면제권이 있어요 — 누르면 오늘 쓴 것으로 기록"
+            className="tap h-8 min-w-0 shrink truncate rounded-lg border border-gold/60 px-2 text-caption font-bold text-gold"
+          >
+            {WAIVER_LABEL[waiver.kind]}
+          </button>
+        ))}
       {/* 사전 체크인 취소 — 개인 사정·노쇼 등으로 못 오게 된 사람을 출석 기록 없이 제거 (퇴장과 다름) */}
       {/* 출석 취소(노쇼) 2탭 확인 — 콕 확인 바로 옆이라 오탭 한 번에 지워지면 안 된다 */}
       <ConfirmButton

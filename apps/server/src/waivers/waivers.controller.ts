@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { IApiResponse, IShuttleWaiver } from '@letscok/shared-types';
+import { IApiResponse, ISessionWaiver, IShuttleWaiver } from '@letscok/shared-types';
 import { AdminGuard } from '../common/guards/admin.guard';
 import { IssueWaiversDto } from './dto/issue-waivers.dto';
 import { WaiversService } from './waivers.service';
@@ -21,6 +21,12 @@ export class WaiversController {
   @Post('waivers/issue')
   async issue(@Body() dto: IssueWaiversDto): Promise<IApiResponse<IShuttleWaiver[]>> {
     return { success: true, data: await this.waiversService.issue(dto) };
+  }
+
+  // 관제판 — 이 모임 출석자 중 면제권을 쓸 수 있는 사람과 오늘 쓴 사람
+  @Get('sessions/:sessionId/waivers')
+  async forSession(@Param('sessionId') sessionId: string): Promise<IApiResponse<ISessionWaiver[]>> {
+    return { success: true, data: await this.waiversService.forSession(sessionId) };
   }
 
   // 관제판 콕 확인 자리에서 — 그 사람이 지금 쓸 수 있는 면제권을 그날 출석에 쓴다

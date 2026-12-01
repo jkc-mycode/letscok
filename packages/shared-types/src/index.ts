@@ -527,6 +527,13 @@ export interface IShuttleWaiver {
   usedAttendanceId: string | null;
 }
 
+// 관제판용 — 이 모임에 출석한 사람 중 오늘 쓸 수 있는(또는 오늘 쓴) 면제권. 현황(스냅샷)은 누구나 받으므로 따로 운영진만 읽는다
+export interface ISessionWaiver {
+  attendanceId: string;
+  kind: ShuttleWaiverKind;
+  used: boolean; // 이 출석에 썼나
+}
+
 // 면제권 발급 — 사용 기간과 받을 사람 명단. 같은 기간으로 다시 보내면 명단을 이것으로 맞춘다(이미 쓴 면제권은 그대로 둔다)
 export interface IIssueShuttleWaiversDto {
   validFrom: string;
@@ -1035,6 +1042,7 @@ export const SocketEvents = {
   SNAPSHOT_UPDATED: 'snapshot.updated', // payload: ISessionSnapshot
   SESSION_CLOSED: 'session.closed', // payload: { sessionId: string }
   MEMOS_CHANGED: 'memos.changed', // payload 없음 — 운영 메모가 바뀌었다는 신호만(내용은 운영진이 /memos로 다시 읽는다)
+  WAIVERS_CHANGED: 'waivers.changed', // payload 없음 — 면제권 사용이 바뀌었다는 신호만(내용은 운영진이 다시 읽는다)
   TOURNAMENT_CHANGED: 'tournament.changed', // payload 없음 — 대회가 바뀌었다는 신호만. 방 구분 없이 모든 연결에 보내고, 받은 화면이 다시 읽는다
 } as const;
 export type SocketEvent = (typeof SocketEvents)[keyof typeof SocketEvents];
