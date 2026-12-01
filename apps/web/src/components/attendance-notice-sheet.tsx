@@ -91,8 +91,10 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
     const counted = data.sessions.filter((session) => !excluded.has(session.id));
     const dateOf = new Map(counted.map((session) => [session.id, session.date]));
     // 면제권은 모임원 혜택이라 게스트와 모임장·운영진은 뺀다. 같은 날 두 모임에 다 나와도 하루 1회(랭킹과 같은 기준)
+    // 역할이 없는 응답(서버가 아직 옛 버전)에서는 아무도 빼지 않는다 — 명단이 통째로 비는 것을 막는다
+    const staff = (role?: MemberRole) => role === MemberRole.LEADER || role === MemberRole.MANAGER;
     const rows = data.members
-      .filter((member) => !member.isGuest && member.role === MemberRole.MEMBER)
+      .filter((member) => !member.isGuest && !staff(member.role))
       .map((member) => ({
         memberId: member.memberId,
         name: member.sameNameTag ? `${member.name} ${member.sameNameTag}` : member.name,
