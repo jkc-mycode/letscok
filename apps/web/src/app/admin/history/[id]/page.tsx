@@ -10,6 +10,7 @@ import { HistoryBackLink, historyHref } from '@/components/history-tabs';
 import { EntryFeeSheet } from '@/components/entry-fee-sheet';
 import { SessionReportModal } from '@/components/session-report-modal';
 import { InstallPrompt } from '@/components/install-prompt';
+import { dayWithWeekday } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 import { sessionTag } from '@/lib/session-report';
 import { timeLabel } from '@/lib/session-report';
@@ -33,7 +34,7 @@ function HistoryDetail() {
       <InstallPrompt app="admin" />
       <header>
         <HistoryBackLink />
-        <h1 className="mt-1 text-2xl font-bold">{detail ? [detail.session.date, sessionTag(detail.session)].filter(Boolean).join(' ') : '모임 상세'}</h1>
+        <h1 className="mt-1 text-2xl font-bold">{detail ? [dayWithWeekday(detail.session.date), sessionTag(detail.session)].filter(Boolean).join(' ') : '모임 상세'}</h1>
         {detail && (
           <div className="mt-1 flex items-center gap-2">
             <p className="text-sm text-dim">

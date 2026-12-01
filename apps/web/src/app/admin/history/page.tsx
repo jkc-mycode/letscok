@@ -7,6 +7,7 @@ import { AdminGate } from '@/components/admin-gate';
 import { HistoryTabs, historyHref } from '@/components/history-tabs';
 import { InstallPrompt } from '@/components/install-prompt';
 import { api, ApiError } from '@/lib/api';
+import { dayWithWeekday } from '@/lib/calendar';
 import { sessionTag } from '@/lib/session-report';
 
 const PAGE_SIZE = 50; // 서버 상한과 같다 — 한 줄이 가벼워 요청 수를 줄이는 쪽이 빠르다
@@ -125,7 +126,7 @@ function HistoryList() {
             className="flex items-center gap-3 rounded-xl bg-panel p-4 transition-colors hover:bg-panel2"
           >
             <span className="font-bold">
-              {session.date}
+              {dayWithWeekday(session.date)}
               {sessionTag(session) && <span className="ml-1.5 text-sm text-sky">{sessionTag(session)}</span>}
             </span>
             <span className="ml-auto text-sm text-dim">

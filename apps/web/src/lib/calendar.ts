@@ -28,6 +28,12 @@ export function dayLabel(key: string): string {
   return `${year === new Date().getFullYear() ? '' : `${year}년 `}${month}월 ${day}일`;
 }
 
+// "2026-10-20 (화)" — 모임 목록의 날짜 표기
+export function dayWithWeekday(key: string): string {
+  const [year, month, day] = key.split('-').map(Number);
+  return `${key} (${WEEKDAYS[new Date(year, month - 1, day).getDay()]})`;
+}
+
 export const rangeLabel = ({ from, to }: DateRange) => (from === to ? dayLabel(from) : `${dayLabel(from)} ~ ${dayLabel(to)}`);
 
 // 기기 시간 기준 오늘

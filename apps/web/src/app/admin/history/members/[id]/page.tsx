@@ -7,7 +7,7 @@ import { AdminGate } from '@/components/admin-gate';
 import { GenderMarker, GradeBadge, GuestMark, RoleCrown, SameNameTag } from '@/components/badges';
 import { HistoryBackLink, historyHref, useHistoryPeriod } from '@/components/history-tabs';
 import { InstallPrompt } from '@/components/install-prompt';
-import { rangeLabel } from '@/lib/calendar';
+import { dayWithWeekday, rangeLabel } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 import { sessionTag } from '@/lib/session-report';
 
@@ -110,7 +110,7 @@ function MemberStats() {
                   className="flex items-center rounded-xl bg-panel p-3 text-sm"
                 >
                   <span className="font-medium">
-                    {session.date}
+                    {dayWithWeekday(session.date)}
                     {sessionTag(session) && <span className="ml-1.5 text-xs text-sky">{sessionTag(session)}</span>}
                   </span>
                   <span className="tabular ml-auto font-mono text-xs text-dim">
