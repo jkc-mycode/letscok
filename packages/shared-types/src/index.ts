@@ -501,6 +501,12 @@ export interface IHistoryRankingEntry {
   lastAttendedDate: string | null; // 기간 내 최근 출석일
 }
 
+// 한 달 출석표 — 이달의 출석 공지를 만들 때 쓴다. 모임을 골라 빼고 셀 수 있게 사람별로 출석한 모임을 그대로 준다
+export interface IHistoryMonthlyAttendance {
+  sessions: { id: string; date: string; part: number | null; label: string | null }[]; // 콕 확인한 출석이 있는 모임, 오래된 순
+  members: { memberId: string; name: string; isGuest: boolean; sameNameTag: string | null; sessionIds: string[] }[]; // 그 달에 한 번이라도 나온 사람
+}
+
 // ===== 실시간 세션 스냅샷 (GET /sessions/current, 재연결 시 재조회) =====
 
 export interface ISessionSnapshot {

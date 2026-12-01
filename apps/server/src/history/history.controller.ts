@@ -13,6 +13,7 @@ import {
   IHistoryMemberGame,
   IHistoryMemberSessionPage,
   IHistoryMemberStats,
+  IHistoryMonthlyAttendance,
   IHistoryRankingEntry,
   IHistorySessionDetail,
   IHistorySessionListResponse,
@@ -80,6 +81,14 @@ export class HistoryController {
   @Get('session-dates')
   async listSessionDates(): Promise<IApiResponse<string[]>> {
     return { success: true, data: await this.historyService.listSessionDates() };
+  }
+
+  // 한 달 출석표 — 이달의 출석 공지용. month 는 2026-11 형식
+  @Get('monthly-attendance')
+  async getMonthlyAttendance(@Query('month') month?: string): Promise<IApiResponse<IHistoryMonthlyAttendance>> {
+    const [, year, monthNo] = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month ?? '') ?? [];
+    if (!year) throw new BadRequestException('달은 2026-11 형식으로 보내주세요.');
+    return { success: true, data: await this.historyService.getMonthlyAttendance(Number(year), Number(monthNo)) };
   }
 
   @Get('sessions/:id')

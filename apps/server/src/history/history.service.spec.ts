@@ -368,6 +368,38 @@ describe('listSessionDates', () => {
   });
 });
 
+describe('getMonthlyAttendance', () => {
+  it('그 달의 모임과 사람별 출석 모임을 주고, 다른 달과 콕 미확인 출석과 삭제된 사람은 뺀다', async () => {
+    const first = await seedClosedSession('2026-11-01');
+    const womens = await prisma.session.create({ data: { date: new Date('2026-11-30'), status: 'CLOSED', label: '여복' } });
+    const mens = await prisma.session.create({ data: { date: new Date('2026-11-30'), status: 'CLOSED', label: '남복' } });
+    const october = await seedClosedSession('2026-10-31');
+    const december = await seedClosedSession('2026-12-01');
+    await seedClosedSession('2026-11-15'); // 열기만 하고 아무도 안 온 날
+    const regular = await seedMember('가람');
+    const once = await seedMember('나래');
+    const watcher = await seedMember('다온');
+    const gone = await seedMember('라온');
+    await prisma.member.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    for (const session of [first, womens, mens, october, december]) await seedAttendance(session.id, regular.id, 1);
+    await seedAttendance(mens.id, once.id, 1);
+    await seedAttendance(first.id, watcher.id, 0, 'CHECKED_IN', false);
+    await seedAttendance(first.id, gone.id, 1);
+
+    const result = await service.getMonthlyAttendance(2026, 11);
+
+    expect(result.sessions).toEqual([
+      { id: first.id, date: '2026-11-01', part: null, label: null },
+      { id: womens.id, date: '2026-11-30', part: 1, label: '여복' },
+      { id: mens.id, date: '2026-11-30', part: 2, label: '남복' },
+    ]);
+    expect(result.members.map((member) => [member.name, [...member.sessionIds].sort()])).toEqual([
+      ['가람', [first.id, womens.id, mens.id].sort()],
+      ['나래', [mens.id]],
+    ]);
+  });
+});
+
 describe('getMemberStats', () => {
   it('누적 출석·게임·최근 출석일·파트너 top·최근 모임 목록을 집계한다', async () => {
     const s1 = await seedClosedSession('2026-01-01');

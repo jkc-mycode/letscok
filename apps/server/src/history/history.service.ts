@@ -3,6 +3,7 @@ import {
   IHistoryMemberGame,
   IHistoryMemberSessionPage,
   IHistoryMemberStats,
+  IHistoryMonthlyAttendance,
   IHistoryRankingEntry,
   IHistorySessionDetail,
   IHistorySessionListResponse,
@@ -194,6 +195,46 @@ export class HistoryService {
       orderBy: { date: 'asc' },
     });
     return sessions.map((session) => toDateString(session.date));
+  }
+
+  // 한 달 출석표 — 공지에서 뺄 모임(비정기벙·야간벙)을 화면이 고르므로 횟수를 세지 않고 사람별 출석 모임을 준다
+  async getMonthlyAttendance(year: number, month: number): Promise<IHistoryMonthlyAttendance> {
+    const inMonth = { date: { gte: new Date(Date.UTC(year, month - 1, 1)), lte: new Date(Date.UTC(year, month, 0)) } };
+    const [sessions, attendances, members] = await Promise.all([
+      this.prisma.session.findMany({
+        where: { ...inMonth, attendances: { some: COUNTED_ATTENDANCE } },
+        select: { id: true, date: true, label: true },
+        orderBy: [{ date: 'asc' }, { openedAt: 'asc' }],
+      }),
+      this.prisma.attendance.findMany({
+        where: { ...COUNTED_ATTENDANCE, session: inMonth },
+        select: { memberId: true, sessionId: true },
+      }),
+      this.prisma.member.findMany({ where: { deletedAt: null }, orderBy: { name: 'asc' } }),
+    ]);
+
+    const byMember = new Map<string, string[]>();
+    for (const attendance of attendances) {
+      byMember.set(attendance.memberId, [...(byMember.get(attendance.memberId) ?? []), attendance.sessionId]);
+    }
+    const [parts, tags] = [await this.dayParts(sessions), nameTagsOf(members)];
+    return {
+      sessions: sessions.map((session) => ({
+        id: session.id,
+        date: toDateString(session.date),
+        part: parts.get(session.id) ?? null,
+        label: session.label,
+      })),
+      members: members
+        .filter((member) => byMember.has(member.id))
+        .map((member) => ({
+          memberId: member.id,
+          name: member.name,
+          isGuest: member.isGuest,
+          sameNameTag: tags.get(member.id) ?? null,
+          sessionIds: byMember.get(member.id) ?? [],
+        })),
+    };
   }
 
   // 개인 전적 — 누적 출석/게임 + 함께 뛴 파트너 top 5 + 최근 모임별 게임 수
