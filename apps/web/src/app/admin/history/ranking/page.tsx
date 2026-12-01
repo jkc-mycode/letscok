@@ -42,7 +42,7 @@ export default function RankingPage() {
 }
 
 function Ranking() {
-  // 기간·정렬은 주소(?months=&from=&to=&sort=)에 적는다 — 사람 전적에서 뒤로 왔을 때 보던 그대로 (게이트 통과 뒤에만 그려져 window를 바로 읽는다)
+  // 기간·정렬·게스트 제외는 주소(?months=&from=&to=&sort=&guest=)에 적는다 — 사람 전적에서 뒤로 왔을 때 보던 그대로 (게이트 통과 뒤에만 그려져 window를 바로 읽는다)
   // 달력으로 고른 기간(range)이 있으면 개월 버튼은 꺼진다 — 둘을 같이 쓰지 않는다
   const [range, setRange] = useState<DateRange | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -56,6 +56,8 @@ function Ranking() {
   const [sortKey, setSortKey] = useState<SortKey>(() =>
     new URLSearchParams(window.location.search).get('sort') === 'games' ? 'games' : 'sessions',
   );
+  // 게스트 빼고 보기 — 모임원끼리의 순위만 볼 때. 받은 목록에서 화면이 걸러 내고 순위도 남은 사람끼리 다시 매긴다
+  const [hideGuests, setHideGuests] = useState(() => new URLSearchParams(window.location.search).get('guest') === 'off');
   useEffect(() => {
     const params = new URLSearchParams();
     if (range) {
@@ -63,6 +65,7 @@ function Ranking() {
       params.set('to', range.to);
     } else if (months) params.set('months', String(months));
     if (sortKey === 'games') params.set('sort', 'games');
+    if (hideGuests) params.set('guest', 'off');
     const query = params.toString();
     const path = '/admin/history/ranking';
     const write = () => {
@@ -73,7 +76,7 @@ function Ranking() {
     // 달력 팝업이 닫히면 열 때 쌓은 기록을 한 칸 되돌린다 — 방금 적은 주소가 그 칸과 함께 사라지므로 되돌린 뒤에 다시 적는다
     window.addEventListener('popstate', write);
     return () => window.removeEventListener('popstate', write);
-  }, [range, months, sortKey]);
+  }, [range, months, sortKey, hideGuests]);
 
   const { data: entries, error } = useApiQuery<IHistoryRankingEntry[]>(
     `/history/ranking${range ? `?from=${range.from}&to=${range.to}` : months ? `?months=${months}` : ''}`,
@@ -92,14 +95,15 @@ function Ranking() {
   // 정렬 전환은 데이터가 통째로 와 있으므로 재요청 없이 클라이언트에서
   const sorted = useMemo(() => {
     if (!entries) return null;
-    if (sortKey === 'sessions') return entries; // 서버 기본 정렬 = 출석순
-    return [...entries].sort(
+    const shown = hideGuests ? entries.filter((entry) => !entry.isGuest) : entries;
+    if (sortKey === 'sessions') return shown; // 서버 기본 정렬 = 출석순
+    return [...shown].sort(
       (a, b) =>
         b.totalGames - a.totalGames ||
         b.totalSessions - a.totalSessions ||
         a.name.localeCompare(b.name, 'ko'),
     );
-  }, [entries, sortKey]);
+  }, [entries, sortKey, hideGuests]);
 
   return (
     <main className="fade-in mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-4 p-6">
@@ -139,12 +143,24 @@ function Ranking() {
           <CalendarIcon size={14} />
           {range ? rangeLabel(range) : '날짜 선택'}
         </button>
-        <button
-          onClick={() => setSortKey((k) => (k === 'sessions' ? 'games' : 'sessions'))}
-          className="tap ml-auto h-8 rounded-lg bg-amber/10 px-3 text-xs font-medium text-amber"
-        >
-          {sortKey === 'sessions' ? '출석순 ↓' : '게임순 ↓'}
-        </button>
+        {/* 폰에서는 이 둘이 함께 다음 줄 오른쪽으로 넘어간다 */}
+        <div className="ml-auto flex gap-1.5">
+          <button
+            onClick={() => setHideGuests((hide) => !hide)}
+            aria-pressed={hideGuests}
+            className={`tap h-8 rounded-lg border px-3 text-xs font-medium whitespace-nowrap ${
+              hideGuests ? 'border-court text-court' : 'border-line text-dim'
+            }`}
+          >
+            게스트 제외
+          </button>
+          <button
+            onClick={() => setSortKey((k) => (k === 'sessions' ? 'games' : 'sessions'))}
+            className="tap h-8 rounded-lg bg-amber/10 px-3 text-xs font-medium whitespace-nowrap text-amber"
+          >
+            {sortKey === 'sessions' ? '출석순 ↓' : '게임순 ↓'}
+          </button>
+        </div>
       </div>
 
       {error && <p className="py-10 text-center text-sm text-coral">{error}</p>}
