@@ -218,6 +218,7 @@ export class HistoryService {
           memberId: member.id,
           name: member.name,
           isGuest: member.isGuest,
+          role: member.role,
           sameNameTag: tags.get(member.id) ?? null,
           sessionIds: byMember.get(member.id) ?? [],
         })),

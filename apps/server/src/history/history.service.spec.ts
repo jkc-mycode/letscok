@@ -381,6 +381,7 @@ describe('getMonthlyAttendance', () => {
     const watcher = await seedMember('다온');
     const gone = await seedMember('라온');
     await prisma.member.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    await prisma.member.update({ where: { id: once.id }, data: { role: 'MANAGER' } });
     for (const session of [first, womens, mens, october, december]) await seedAttendance(session.id, regular.id, 1);
     await seedAttendance(mens.id, once.id, 1);
     await seedAttendance(first.id, watcher.id, 0, 'CHECKED_IN', false);
@@ -397,6 +398,8 @@ describe('getMonthlyAttendance', () => {
       ['가람', [first.id, womens.id, mens.id].sort()],
       ['나래', [mens.id]],
     ]);
+    // 공지 화면이 모임장·운영진을 뺄 수 있게 역할을 함께 준다
+    expect(result.members.map((member) => member.role)).toEqual(['MEMBER', 'MANAGER']);
   });
 });
 

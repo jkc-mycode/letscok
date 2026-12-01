@@ -1,6 +1,6 @@
 'use client';
 
-import { IHistoryMonthlyAttendance, IShuttleWaiver, ShuttleWaiverKind } from '@letscok/shared-types';
+import { IHistoryMonthlyAttendance, IShuttleWaiver, MemberRole, ShuttleWaiverKind } from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { Sheet } from '@/components/sheet';
 import { api, ApiError } from '@/lib/api';
@@ -90,9 +90,9 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
     if (!data) return null;
     const counted = data.sessions.filter((session) => !excluded.has(session.id));
     const dateOf = new Map(counted.map((session) => [session.id, session.date]));
-    // 면제권은 모임원 혜택이라 게스트는 뺀다. 같은 날 두 모임에 다 나와도 하루 1회(랭킹과 같은 기준)
+    // 면제권은 모임원 혜택이라 게스트와 모임장·운영진은 뺀다. 같은 날 두 모임에 다 나와도 하루 1회(랭킹과 같은 기준)
     const rows = data.members
-      .filter((member) => !member.isGuest)
+      .filter((member) => !member.isGuest && member.role === MemberRole.MEMBER)
       .map((member) => ({
         memberId: member.memberId,
         name: member.sameNameTag ? `${member.name} ${member.sameNameTag}` : member.name,
