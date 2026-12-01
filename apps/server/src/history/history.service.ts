@@ -8,10 +8,9 @@ import {
   IHistorySessionDetail,
   IHistorySessionListResponse,
   MemberRole,
-  sameNameTags,
 } from '@letscok/shared-types';
 import { toDateString } from '../common/utils/date.util';
-import { COUNTED_ATTENDANCE, memberAttendanceStats } from '../common/utils/member-stats';
+import { COUNTED_ATTENDANCE, memberAttendanceStats, nameTagsOf } from '../common/utils/member-stats';
 import { withSlots } from '../common/utils/game-slots';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -26,18 +25,6 @@ function periodOf(months?: number, range?: DayRange): { since?: Date; until?: Da
   since.setMonth(since.getMonth() - months);
   since.setUTCHours(24, 0, 0, 0); // 모임 날짜에는 시각이 없다 — N개월 전 지금 시각보다 뒤인 첫 날짜로 맞춘다
   return { since };
-}
-
-// 동명이인 꼬리표 — 지금 명단(삭제 안 된 사람) 기준. 보드와 달리 그날 출석과 무관한 화면이라 번호는 등록 순
-function nameTagsOf(members: { id: string; name: string; birthDate: Date | null; createdAt: Date }[]): Map<string, string> {
-  return sameNameTags(
-    members.map((member) => ({
-      id: member.id,
-      name: member.name,
-      birthYear: member.birthDate ? member.birthDate.getUTCFullYear() : null,
-      order: member.createdAt.toISOString(),
-    })),
-  );
 }
 
 // 히스토리/전적 조회 — 전부 읽기 전용. 이미 쌓인 데이터의 집계라 사전 집계 테이블 없이

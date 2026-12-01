@@ -21,6 +21,7 @@ import { SessionsModule } from './sessions/sessions.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { EntryFeesModule } from './entry-fees/entry-fees.module';
 import { TournamentsModule } from './tournaments/tournaments.module';
+import { WaiversModule } from './waivers/waivers.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { TournamentsModule } from './tournaments/tournaments.module';
     SettlementModule,
     EntryFeesModule,
     TournamentsModule,
+    WaiversModule,
   ],
   controllers: [HealthController, AuthController],
   providers: [

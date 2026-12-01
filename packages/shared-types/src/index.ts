@@ -27,6 +27,13 @@ export const MemberRole = {
 } as const;
 export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole];
 
+// 콕 면제권 종류 — 이달의 출석 공지에서 발급
+export const ShuttleWaiverKind = {
+  FULL: 'FULL', // 그날 콕 전부 면제(MVP)
+  ONE: 'ONE', // 콕 1개 면제(다회 출석자)
+} as const;
+export type ShuttleWaiverKind = (typeof ShuttleWaiverKind)[keyof typeof ShuttleWaiverKind];
+
 export const SessionStatus = {
   OPEN: 'OPEN',
   CLOSED: 'CLOSED',
@@ -505,6 +512,26 @@ export interface IHistoryRankingEntry {
 export interface IHistoryMonthlyAttendance {
   sessions: { id: string; date: string; part: number | null; label: string | null }[]; // 콕 확인한 출석이 있는 모임, 오래된 순
   members: { memberId: string; name: string; isGuest: boolean; sameNameTag: string | null; sessionIds: string[] }[]; // 그 달에 한 번이라도 나온 사람
+}
+
+// 콕 면제권 한 장 — 운영진 전용 응답. 한 사람은 한 사용 기간에 한 장
+export interface IShuttleWaiver {
+  id: string;
+  memberId: string;
+  name: string;
+  sameNameTag: string | null;
+  kind: ShuttleWaiverKind;
+  validFrom: string; // YYYY-MM-DD
+  validUntil: string; // YYYY-MM-DD, 그날 포함
+  usedDate: string | null; // 쓴 모임 날짜 — 안 썼으면 null
+  usedAttendanceId: string | null;
+}
+
+// 면제권 발급 — 사용 기간과 받을 사람 명단. 같은 기간으로 다시 보내면 명단을 이것으로 맞춘다(이미 쓴 면제권은 그대로 둔다)
+export interface IIssueShuttleWaiversDto {
+  validFrom: string;
+  validUntil: string;
+  grants: { memberId: string; kind: ShuttleWaiverKind }[];
 }
 
 // ===== 실시간 세션 스냅샷 (GET /sessions/current, 재연결 시 재조회) =====

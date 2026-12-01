@@ -1,3 +1,4 @@
+import { sameNameTags } from '@letscok/shared-types';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -36,4 +37,16 @@ export async function memberAttendanceStats(
     ${where}
     GROUP BY a."memberId"`;
   return new Map(rows.map(({ memberId, ...stat }) => [memberId, stat]));
+}
+
+// 동명이인 꼬리표 — 지금 명단(삭제 안 된 사람) 기준. 보드와 달리 그날 출석과 무관한 화면이라 번호는 등록 순
+export function nameTagsOf(members: { id: string; name: string; birthDate: Date | null; createdAt: Date }[]): Map<string, string> {
+  return sameNameTags(
+    members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      birthYear: member.birthDate ? member.birthDate.getUTCFullYear() : null,
+      order: member.createdAt.toISOString(),
+    })),
+  );
 }

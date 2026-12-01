@@ -1,0 +1,112 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { WaiversService } from './waivers.service';
+
+// 콕 면제권 통합 테스트 — 실제 Prisma+테스트 DB로 발급·사용·취소를 검증
+
+const prisma = new PrismaService();
+const realtime = { broadcastSnapshot: () => undefined } as unknown as RealtimeService;
+const service = new WaiversService(prisma, realtime);
+
+const DECEMBER = { validFrom: '2026-12-01', validUntil: '2026-12-31' };
+
+const seedMember = (name: string) => prisma.member.create({ data: { name, grade: 'C', gender: 'MALE' } });
+
+async function seedAttendance(memberId: string, date: string) {
+  const session = await prisma.session.create({ data: { date: new Date(date) } });
+  return prisma.attendance.create({ data: { sessionId: session.id, memberId } });
+}
+
+beforeEach(async () => {
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE TABLE shuttle_waivers, game_players, games, attendances, courts, sessions, members CASCADE',
+  );
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+describe('issue', () => {
+  it('명단대로 발급하고 그 달 목록에 이름순으로 나온다', async () => {
+    const mvp = await seedMember('나래');
+    const regular = await seedMember('가람');
+
+    await service.issue({ ...DECEMBER, grants: [{ memberId: mvp.id, kind: 'FULL' }, { memberId: regular.id, kind: 'ONE' }] });
+
+    expect((await service.list(2026, 12)).map((w) => [w.name, w.kind, w.validFrom, w.validUntil, w.usedDate])).toEqual([
+      ['가람', 'ONE', '2026-12-01', '2026-12-31', null],
+      ['나래', 'FULL', '2026-12-01', '2026-12-31', null],
+    ]);
+    expect(await service.list(2026, 11)).toEqual([]);
+  });
+
+  it('같은 기간으로 다시 발급하면 명단을 맞춘다 — 빠진 사람은 지우고 종류는 고치되, 이미 쓴 면제권은 그대로 둔다', async () => {
+    const kept = await seedMember('가람');
+    const dropped = await seedMember('나래');
+    const used = await seedMember('다온');
+    await service.issue({
+      ...DECEMBER,
+      grants: [kept, dropped, used].map((member) => ({ memberId: member.id, kind: 'ONE' as const })),
+    });
+    await service.use((await seedAttendance(used.id, '2026-12-05')).id);
+
+    await service.issue({ ...DECEMBER, grants: [{ memberId: kept.id, kind: 'FULL' }] });
+
+    expect((await service.list(2026, 12)).map((w) => [w.name, w.kind, w.usedDate])).toEqual([
+      ['가람', 'FULL', null],
+      ['다온', 'ONE', '2026-12-05'],
+    ]);
+  });
+
+  it('삭제된 모임원이나 같은 사람 두 번은 거절한다', async () => {
+    const member = await seedMember('가람');
+    const gone = await seedMember('나래');
+    await prisma.member.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+
+    await expect(service.issue({ ...DECEMBER, grants: [{ memberId: gone.id, kind: 'ONE' }] })).rejects.toThrow(NotFoundException);
+    await expect(
+      service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }, { memberId: member.id, kind: 'FULL' }] }),
+    ).rejects.toThrow('같은 사람이 두 번');
+  });
+});
+
+describe('use · cancelUse', () => {
+  it('사용 기간 안의 모임에서 쓰면 그날로 기록되고, 한 장을 두 번 쓸 수 없다', async () => {
+    const member = await seedMember('가람');
+    await service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'FULL' }] });
+    const first = await seedAttendance(member.id, '2026-12-01');
+    const second = await seedAttendance(member.id, '2026-12-31');
+
+    expect(await service.use(first.id)).toMatchObject({ usedDate: '2026-12-01', usedAttendanceId: first.id });
+    expect(await service.use(first.id)).toMatchObject({ usedDate: '2026-12-01' }); // 더블탭
+    await expect(service.use(second.id)).rejects.toThrow(ConflictException);
+  });
+
+  it('사용 기간 밖의 모임이나 면제권이 없는 사람은 거절한다', async () => {
+    const member = await seedMember('가람');
+    const other = await seedMember('나래');
+    await service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }] });
+
+    await expect(service.use((await seedAttendance(member.id, '2027-01-01')).id)).rejects.toThrow('쓸 수 있는 면제권이 없습니다.');
+    await expect(service.use((await seedAttendance(member.id, '2026-11-30')).id)).rejects.toThrow(ConflictException);
+    await expect(service.use((await seedAttendance(other.id, '2026-12-10')).id)).rejects.toThrow(ConflictException);
+    await expect(service.use('none')).rejects.toThrow(NotFoundException);
+  });
+
+  it('사용을 취소하면 다시 쓸 수 있고, 출석이 지워져도 안 쓴 것으로 돌아간다', async () => {
+    const member = await seedMember('가람');
+    await service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }] });
+    const first = await seedAttendance(member.id, '2026-12-05');
+    await service.use(first.id);
+
+    await service.cancelUse(first.id);
+    await service.cancelUse(first.id); // 더블탭
+    expect((await service.list(2026, 12))[0].usedDate).toBeNull();
+
+    await service.use(first.id);
+    await prisma.attendance.delete({ where: { id: first.id } }); // 체크인 취소
+    expect((await service.list(2026, 12))[0]).toMatchObject({ usedDate: null, usedAttendanceId: null });
+  });
+});

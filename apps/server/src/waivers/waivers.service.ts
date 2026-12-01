@@ -1,0 +1,111 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { IIssueShuttleWaiversDto, IShuttleWaiver } from '@letscok/shared-types';
+import { toDateString } from '../common/utils/date.util';
+import { nameTagsOf } from '../common/utils/member-stats';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
+
+// 'YYYY-MM-DD' 를 날짜로 — 없는 날짜(2월 30일)는 거절
+function parseDay(value: string): Date {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new BadRequestException('날짜를 확인해주세요.');
+  }
+  return date;
+}
+
+// 콕 면제권 — 이달의 출석 공지에서 발급하고, 관제판 콕 확인 자리에서 쓴다. 전부 운영진 전용
+@Injectable()
+export class WaiversService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
+  ) {}
+
+  // 사용 기간이 그 달에 시작하는 면제권 — 이름순
+  async list(year: number, month: number): Promise<IShuttleWaiver[]> {
+    return this.find({ validFrom: { gte: new Date(Date.UTC(year, month - 1, 1)), lte: new Date(Date.UTC(year, month, 0)) } });
+  }
+
+  // 발급 — 같은 기간으로 다시 보내면 명단을 이번 것으로 맞춘다(공지 명단을 고쳐 다시 누르는 경우)
+  // 이미 쓴 면제권은 명단에서 빠져도 지우지 않고 종류도 바꾸지 않는다 — 쓴 기록이 사라지면 안 된다
+  async issue(dto: IIssueShuttleWaiversDto): Promise<IShuttleWaiver[]> {
+    const validFrom = parseDay(dto.validFrom);
+    const validUntil = parseDay(dto.validUntil);
+    if (validFrom > validUntil) throw new BadRequestException('사용 기간의 첫날이 끝날보다 늦어요.');
+    const memberIds = dto.grants.map((grant) => grant.memberId);
+    if (new Set(memberIds).size !== memberIds.length) throw new BadRequestException('같은 사람이 두 번 들어 있습니다.');
+    const found = await this.prisma.member.count({ where: { id: { in: memberIds }, deletedAt: null } });
+    if (found !== memberIds.length) throw new NotFoundException('명단에 없는 모임원이 있습니다.');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.shuttleWaiver.deleteMany({ where: { validFrom, usedAttendanceId: null, memberId: { notIn: memberIds } } });
+      const existing = await tx.shuttleWaiver.findMany({ where: { validFrom, memberId: { in: memberIds } } });
+      const byMember = new Map(existing.map((waiver) => [waiver.memberId, waiver]));
+      await tx.shuttleWaiver.createMany({
+        data: dto.grants.filter((grant) => !byMember.has(grant.memberId)).map((grant) => ({ ...grant, validFrom, validUntil })),
+      });
+      for (const grant of dto.grants) {
+        const waiver = byMember.get(grant.memberId);
+        if (waiver && !waiver.usedAttendanceId) {
+          await tx.shuttleWaiver.update({ where: { id: waiver.id }, data: { kind: grant.kind, validUntil } });
+        }
+      }
+    });
+    return this.find({ validFrom });
+  }
+
+  // 사용 — 그날 출석에 묶는다. 모임 날짜가 사용 기간 안이고 아직 안 쓴 면제권이어야 한다
+  async use(attendanceId: string): Promise<IShuttleWaiver> {
+    const attendance = await this.prisma.attendance.findUnique({ where: { id: attendanceId }, include: { session: true, usedWaiver: true } });
+    if (!attendance) throw new NotFoundException('출석 정보를 찾을 수 없습니다.');
+    if (!attendance.usedWaiver) {
+      const day = attendance.session.date;
+      const waiver = await this.prisma.shuttleWaiver.findFirst({
+        where: { memberId: attendance.memberId, usedAttendanceId: null, validFrom: { lte: day }, validUntil: { gte: day } },
+        orderBy: { validUntil: 'asc' }, // 기간이 겹치면 먼저 끝나는 것부터
+      });
+      if (!waiver) throw new ConflictException('쓸 수 있는 면제권이 없습니다.');
+      // 두 기기가 같은 면제권을 다른 출석에 동시에 쓰지 못하게 "아직 안 쓴 것"일 때만 바꾼다
+      const { count } = await this.prisma.shuttleWaiver.updateMany({
+        where: { id: waiver.id, usedAttendanceId: null },
+        data: { usedAttendanceId: attendanceId },
+      });
+      if (count === 0) throw new ConflictException('방금 다른 기기에서 사용 처리했습니다.');
+      this.realtime.broadcastSnapshot(attendance.sessionId);
+    }
+    const [used] = await this.find({ usedAttendanceId: attendanceId });
+    return used;
+  }
+
+  // 사용 취소 — 잘못 누른 경우. 쓴 면제권이 없으면 그대로 끝낸다(더블탭 안전)
+  async cancelUse(attendanceId: string): Promise<void> {
+    const attendance = await this.prisma.attendance.findUnique({ where: { id: attendanceId } });
+    if (!attendance) throw new NotFoundException('출석 정보를 찾을 수 없습니다.');
+    const { count } = await this.prisma.shuttleWaiver.updateMany({ where: { usedAttendanceId: attendanceId }, data: { usedAttendanceId: null } });
+    if (count > 0) this.realtime.broadcastSnapshot(attendance.sessionId);
+  }
+
+  private async find(where: object): Promise<IShuttleWaiver[]> {
+    const [waivers, members] = await Promise.all([
+      this.prisma.shuttleWaiver.findMany({
+        where,
+        include: { member: true, usedAttendance: { include: { session: true } } },
+        orderBy: [{ validFrom: 'asc' }, { member: { name: 'asc' } }],
+      }),
+      this.prisma.member.findMany({ where: { deletedAt: null }, select: { id: true, name: true, birthDate: true, createdAt: true } }),
+    ]);
+    const tags = nameTagsOf(members);
+    return waivers.map((waiver) => ({
+      id: waiver.id,
+      memberId: waiver.memberId,
+      name: waiver.member.name,
+      sameNameTag: tags.get(waiver.memberId) ?? null,
+      kind: waiver.kind,
+      validFrom: toDateString(waiver.validFrom),
+      validUntil: toDateString(waiver.validUntil),
+      usedDate: waiver.usedAttendance ? toDateString(waiver.usedAttendance.session.date) : null,
+      usedAttendanceId: waiver.usedAttendanceId,
+    }));
+  }
+}
