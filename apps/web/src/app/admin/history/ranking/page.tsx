@@ -34,6 +34,16 @@ const PERIODS = [
 
 type SortKey = 'sessions' | 'games';
 
+const FOLD_OVER = 16; // 모임 날이 이보다 많으면(대략 한 달 넘는 기간) 목록을 접어 둔다
+
+// N개월 버튼의 시작일 — 서버가 랭킹을 세는 경계와 같은 계산
+function monthsSince(months: number): string {
+  const since = new Date();
+  since.setMonth(since.getMonth() - months);
+  since.setUTCHours(24, 0, 0, 0);
+  return since.toISOString().slice(0, 10);
+}
+
 export default function RankingPage() {
   return (
     <AdminGate title="지난 모임 기록">
@@ -88,6 +98,11 @@ function Ranking() {
   // 달력에 점으로 찍을 모임 날짜 — 못 받아도 날짜는 고를 수 있다(점만 없다)
   const { data: sessionDates } = useApiQuery<string[]>('/history/session-dates', '모임 날짜를 불러오지 못했습니다.');
   const sessionDaySet = useMemo(() => new Set(sessionDates ?? []), [sessionDates]);
+  // 지금 고른 기간에 모임이 열린 날 — 오래된 순
+  const periodDays = useMemo(() => {
+    const from = range?.from ?? (months ? monthsSince(months) : '');
+    return (sessionDates ?? []).filter((day) => day >= from && (!range || day <= range.to));
+  }, [sessionDates, range, months]);
 
   // 동명이인 꼬리표 — 서버가 전체 명단 기준으로 매겨 준 값을 이름 묶음이 읽는 표로 옮긴다
   const sameNameTags = useMemo(
@@ -183,6 +198,8 @@ function Ranking() {
         </div>
       </div>
 
+      {periodDays.length > 0 && <PeriodDays key={`${range?.from}-${range?.to}-${months}`} days={periodDays} />}
+
       {error && <p className="py-10 text-center text-sm text-coral">{error}</p>}
       {!error && sorted === null && (
         <p className="py-10 text-center text-sm text-dim">불러오는 중...</p>
@@ -239,6 +256,48 @@ function Ranking() {
       {noticeOpen && <AttendanceNoticeSheet onClose={() => setNoticeOpen(false)} />}
       {waiversOpen && <WaiverListSheet onClose={() => setWaiversOpen(false)} />}
     </main>
+  );
+}
+
+// 고른 기간에 모임이 열린 날 — 출석 횟수가 어느 날들을 센 것인지 요일과 함께 보여 준다
+function PeriodDays({ days }: { days: string[] }) {
+  const [open, setOpen] = useState<boolean | null>(null); // 직접 누르기 전에는 날 수에 따라 펴거나 접는다
+  const shown = open ?? days.length <= FOLD_OVER;
+  const byMonth = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const day of days) {
+      const [year, month, date] = day.split('-').map(Number);
+      const label = `${String(year).slice(2)}.${month}`;
+      const text = `${date}(${WEEKDAYS[new Date(year, month - 1, date).getDay()]})`;
+      groups.set(label, [...(groups.get(label) ?? []), text]);
+    }
+    return [...groups];
+  }, [days]);
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel px-3 py-2.5">
+      <button
+        onClick={() => setOpen(!shown)}
+        aria-expanded={shown}
+        className="flex items-center justify-between text-xs font-medium text-dim"
+      >
+        <span>이 기간 모임 {days.length}일</span>
+        <span className="text-faint">{shown ? '접기' : '날짜 보기'}</span>
+      </button>
+      {shown &&
+        byMonth.map(([label, texts]) => (
+          <p key={label} className="flex gap-2 text-caption">
+            <span className="tabular w-9 shrink-0 font-mono text-faint">{label}</span>
+            <span className="tabular flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-dim">
+              {texts.map((text) => (
+                <span key={text} className="whitespace-nowrap">
+                  {text}
+                </span>
+              ))}
+            </span>
+          </p>
+        ))}
+    </div>
   );
 }
 
