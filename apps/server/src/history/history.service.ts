@@ -6,6 +6,8 @@ import {
   IHistoryRankingEntry,
   IHistorySessionDetail,
   IHistorySessionListResponse,
+  MemberRole,
+  sameNameTags,
 } from '@letscok/shared-types';
 import { toDateString } from '../common/utils/date.util';
 import { COUNTED_ATTENDANCE, memberAttendanceStats } from '../common/utils/member-stats';
@@ -23,6 +25,18 @@ function periodOf(months?: number, range?: DayRange): { since?: Date; until?: Da
   since.setMonth(since.getMonth() - months);
   since.setUTCHours(24, 0, 0, 0); // 모임 날짜에는 시각이 없다 — N개월 전 지금 시각보다 뒤인 첫 날짜로 맞춘다
   return { since };
+}
+
+// 동명이인 꼬리표 — 지금 명단(삭제 안 된 사람) 기준. 보드와 달리 그날 출석과 무관한 화면이라 번호는 등록 순
+function nameTagsOf(members: { id: string; name: string; birthDate: Date | null; createdAt: Date }[]): Map<string, string> {
+  return sameNameTags(
+    members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      birthYear: member.birthDate ? member.birthDate.getUTCFullYear() : null,
+      order: member.createdAt.toISOString(),
+    })),
+  );
 }
 
 // 히스토리/전적 조회 — 전부 읽기 전용. 이미 쌓인 데이터의 집계라 사전 집계 테이블 없이
@@ -145,6 +159,7 @@ export class HistoryService {
       memberAttendanceStats(this.prisma, period),
     ]);
 
+    const tags = nameTagsOf(members); // 기간에 안 나와 빠지는 사람까지 넣고 매긴다 — 기간을 바꿔도 꼬리표가 그대로
     return members
       .filter((member) => !range || byMember.has(member.id))
       .map((member) => {
@@ -155,6 +170,8 @@ export class HistoryService {
           grade: member.grade,
           gender: member.gender,
           isGuest: member.isGuest,
+          role: member.role,
+          sameNameTag: tags.get(member.id) ?? null,
           totalSessions: agg?.totalSessions ?? 0,
           totalGames: agg?.totalGames ?? 0,
           lastAttendedDate: agg?.lastDate ? toDateString(agg.lastDate) : null,
@@ -215,13 +232,24 @@ export class HistoryService {
         })
       : [];
 
-    const partnerCounts = new Map<string, { name: string; count: number }>();
+    const partnerCounts = new Map<string, { name: string; role: MemberRole; count: number }>();
     for (const row of coPlayers) {
       const other = row.attendance.member;
-      const entry = partnerCounts.get(other.id) ?? { name: other.name, count: 0 };
+      const entry = partnerCounts.get(other.id) ?? { name: other.name, role: other.role, count: 0 };
       entry.count += 1;
       partnerCounts.set(other.id, entry);
     }
+    const topPartners = [...partnerCounts.entries()]
+      .map(([id, { name, role, count }]) => ({ memberId: id, name, role, gamesTogether: count }))
+      .sort((x, y) => y.gamesTogether - x.gamesTogether)
+      .slice(0, 5);
+    // 이 화면에 나오는 이름과 같은 이름을 가진 사람만 불러 꼬리표를 매긴다
+    const tags = nameTagsOf(
+      await this.prisma.member.findMany({
+        where: { deletedAt: null, name: { in: [member.name, ...topPartners.map((partner) => partner.name)] } },
+        select: { id: true, name: true, birthDate: true, createdAt: true },
+      }),
+    );
 
     const listed = since || until ? attendances : attendances.slice(0, 10);
     const recentParts = await this.dayParts(listed.map((attendance) => attendance.session));
@@ -231,13 +259,12 @@ export class HistoryService {
       grade: member.grade,
       gender: member.gender,
       isGuest: member.isGuest,
+      role: member.role,
+      sameNameTag: tags.get(member.id) ?? null,
       totalSessions: new Set(attendances.map((a) => a.session.date.getTime())).size, // 같은 날 두 모임은 하루 1회
       totalGames: attendances.reduce((sum, a) => sum + a.gamesPlayed, 0),
       lastAttendedDate: attendances[0] ? toDateString(attendances[0].session.date) : null,
-      topPartners: [...partnerCounts.entries()]
-        .map(([id, { name, count }]) => ({ memberId: id, name, gamesTogether: count }))
-        .sort((x, y) => y.gamesTogether - x.gamesTogether)
-        .slice(0, 5),
+      topPartners: topPartners.map((partner) => ({ ...partner, sameNameTag: tags.get(partner.memberId) ?? null })),
       recentSessions: listed.map((attendance) => ({
         sessionId: attendance.sessionId,
         date: toDateString(attendance.session.date),

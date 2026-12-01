@@ -56,6 +56,35 @@ export const GameStatus = {
 } as const;
 export type GameStatus = (typeof GameStatus)[keyof typeof GameStatus];
 
+// 동명이인 꼬리표(회원 id → "97"·"①") — 이름이 똑같은 사람이 둘 이상일 때만 생긴다
+// 같은 이름끼리 출생 연도가 겹치지 않으면 연도 두 자리, 겹치거나 없으면 order 가 빠른 순 번호(보드는 체크인 순, 기록 화면은 등록 순)
+const SAME_NAME_ORDINALS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
+export function sameNameTags(
+  people: { id: string; name: string; birthYear: number | null; order: string }[],
+): Map<string, string> {
+  const groups = new Map<string, typeof people>();
+  for (const person of people) {
+    const group = groups.get(person.name) ?? [];
+    group.push(person);
+    groups.set(person.name, group);
+  }
+  const tags = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const years = group.map((person) => person.birthYear);
+    const rest = group
+      .filter((person) => {
+        const year = person.birthYear;
+        if (year === null || years.filter((y) => y === year).length > 1) return true;
+        tags.set(person.id, String(year).slice(2));
+        return false;
+      })
+      .sort((a, b) => a.order.localeCompare(b.order));
+    rest.forEach((person, i) => tags.set(person.id, SAME_NAME_ORDINALS[i] ?? `${i + 1}`));
+  }
+  return tags;
+}
+
 // ===== Entities =====
 
 export interface IMember {
@@ -418,6 +447,8 @@ export interface IHistorySessionDetail {
 export interface IHistoryPartner {
   memberId: string;
   name: string;
+  role: MemberRole;
+  sameNameTag: string | null;
   gamesTogether: number; // 같은 게임(FINISHED)에서 함께 뛴 횟수
 }
 
@@ -427,6 +458,8 @@ export interface IHistoryMemberStats {
   grade: Grade;
   gender: Gender | null;
   isGuest: boolean;
+  role: MemberRole;
+  sameNameTag: string | null;
   totalSessions: number; // 총 출석 (콕 확인한 날 수 — 같은 날 두 모임은 하루 1회)
   totalGames: number; // 총 게임 수 (세션별 gamesPlayed 합)
   lastAttendedDate: string | null; // 최근 출석일
@@ -461,6 +494,8 @@ export interface IHistoryRankingEntry {
   grade: Grade;
   gender: Gender | null;
   isGuest: boolean;
+  role: MemberRole; // 모임장·운영진 왕관용
+  sameNameTag: string | null; // 동명이인 꼬리표("97"·"①") — 명단에 같은 이름이 없으면 null
   totalSessions: number; // 출석 수 (months 지정 시 기간 내)
   totalGames: number; // gamesPlayed 합 (동일 기간 기준)
   lastAttendedDate: string | null; // 기간 내 최근 출석일

@@ -296,6 +296,60 @@ describe('getRanking', () => {
   });
 });
 
+describe('동명이인 꼬리표와 운영진 구분', () => {
+  const seedNamed = (name: string, birthDate: string | null, createdAt: string, role: 'LEADER' | 'MANAGER' | 'MEMBER' = 'MEMBER') =>
+    prisma.member.create({
+      data: { name, grade: 'C', gender: 'MALE', birthDate: birthDate ? new Date(birthDate) : null, createdAt: new Date(createdAt), role },
+    });
+
+  it('랭킹 — 같은 이름은 출생 연도로, 연도가 같거나 없으면 등록 순 번호로 구분하고 역할을 함께 준다', async () => {
+    const older = await seedNamed('김철수', '1990-05-01', '2026-01-01', 'MANAGER');
+    const younger = await seedNamed('김철수', '1997-05-01', '2026-01-02');
+    const first = await seedNamed('이영희', '1995-01-01', '2026-01-01');
+    const second = await seedNamed('이영희', '1995-12-31', '2026-01-02');
+    const noYear = await seedNamed('이영희', null, '2026-01-03');
+    const only = await seedNamed('박혼자', '1995-01-01', '2026-01-01', 'LEADER');
+    await prisma.member.create({ data: { name: '박혼자', grade: 'C', deletedAt: new Date() } }); // 삭제된 사람은 동명이인으로 세지 않는다
+
+    const ranking = await service.getRanking();
+    const of = (id: string) => ranking.find((r) => r.memberId === id)!;
+
+    expect(of(older.id)).toMatchObject({ sameNameTag: '90', role: 'MANAGER' });
+    expect(of(younger.id)).toMatchObject({ sameNameTag: '97', role: 'MEMBER' });
+    expect([first, second, noYear].map((m) => of(m.id).sameNameTag)).toEqual(['①', '②', '③']);
+    expect(of(only.id)).toMatchObject({ sameNameTag: null, role: 'LEADER' });
+  });
+
+  it('랭킹 — 기간에 한 명만 나와도 꼬리표는 전체 명단 기준으로 남는다', async () => {
+    const came = await seedNamed('김철수', '1990-05-01', '2026-01-01');
+    await seedNamed('김철수', '1997-05-01', '2026-01-02');
+    const session = await seedClosedSession('2026-03-05');
+    await seedAttendance(session.id, came.id, 1);
+
+    const ranking = await service.getRanking(undefined, { from: new Date('2026-03-05'), to: new Date('2026-03-05') });
+
+    expect(ranking).toHaveLength(1);
+    expect(ranking[0].sameNameTag).toBe('90');
+  });
+
+  it('개인 전적 — 본인과 함께 뛴 사람에게 꼬리표와 역할을 준다', async () => {
+    const me = await seedNamed('김철수', '1990-05-01', '2026-01-01', 'LEADER');
+    await seedNamed('김철수', '1997-05-01', '2026-01-02');
+    const partner = await seedNamed('이영희', '1995-01-01', '2026-01-01', 'MANAGER');
+    await seedNamed('이영희', '1995-06-01', '2026-01-02');
+    const plain = await seedNamed('박혼자', '1995-01-01', '2026-01-01');
+    const session = await seedClosedSession('2026-03-05');
+    const atts = await Promise.all([me, partner, plain].map((m) => seedAttendance(session.id, m.id, 1)));
+    await seedFinishedGame(session.id, atts.map((a) => a.id));
+
+    const stats = await service.getMemberStats(me.id);
+
+    expect(stats).toMatchObject({ sameNameTag: '90', role: 'LEADER' });
+    expect(stats.topPartners.find((p) => p.memberId === partner.id)).toMatchObject({ sameNameTag: '①', role: 'MANAGER' });
+    expect(stats.topPartners.find((p) => p.memberId === plain.id)).toMatchObject({ sameNameTag: null, role: 'MEMBER' });
+  });
+});
+
 describe('listSessionDates', () => {
   it('콕 확인한 출석이 있는 날만 오래된 순으로, 같은 날 두 모임은 한 번만 준다', async () => {
     const late = await seedClosedSession('2026-03-12');
