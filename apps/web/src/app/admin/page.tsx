@@ -4,7 +4,7 @@ import { ISessionSnapshot } from '@letscok/shared-types';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoginGate, useAdminAuth } from '@/components/admin-gate';
-import { BirthdayCalendarModal } from '@/components/birthday-calendar';
+import { BirthdayCalendarModal, BirthdayCelebration } from '@/components/birthday-calendar';
 import { BoardDnd, TEMP_GAME_PREFIX, useBoardDragEnabled } from '@/components/board-dnd';
 import { CommandSheet } from '@/components/command-sheet';
 import { ConnectionError } from '@/components/connection-error';
@@ -58,6 +58,7 @@ export default function AdminPage() {
     <>
       <Board onLogout={logout} />
       <ExitGuard />
+      <BirthdayCelebration />
     </>
   ) : (
     <LoginGate title="렛츠콕 운영" notice={notice} onSuccess={login} />
