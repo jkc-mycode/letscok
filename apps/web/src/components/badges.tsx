@@ -1,6 +1,6 @@
 'use client';
 
-import { Gender, Grade, IAttendance, IGame, MemberRole } from '@letscok/shared-types';
+import { Gender, Grade, IAttendance, IGame, MemberRole, sameNameTags } from '@letscok/shared-types';
 import { motion } from 'motion/react';
 import { createContext, useContext } from 'react';
 import { CrownIcon } from '@/components/icons';
@@ -70,36 +70,25 @@ export function GuestMark({ size = 'auto' }: { size?: GuestMarkSize }) {
 }
 
 // 동명이인 꼬리표(회원 id → "97"·"①") — 같은 모임에 이름이 똑같은 사람이 있을 때만 생긴다
-// 보드를 그리는 화면(관제판·전광판·모임원 앱)이 그날 출석으로 채워 넣고, 그 밖의 화면은 빈 표라 꼬리표가 없다
+// 보드를 그리는 화면(관제판·전광판·모임원 앱)은 그날 출석으로, 랭킹은 서버가 전체 명단으로 매긴 값으로 채워 넣는다. 그 밖의 화면은 빈 표라 꼬리표가 없다
 const SameNameTagsContext = createContext<ReadonlyMap<string, string>>(new Map());
 export const SameNameTagsProvider = SameNameTagsContext.Provider;
 
-const ORDINALS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
-
-// 같은 이름끼리 출생 연도가 겹치지 않으면 연도 두 자리, 겹치거나 없으면 체크인 순 번호
+// 그날 출석한 사람들 기준 — 번호는 체크인 순
 export function buildSameNameTags(attendances: IAttendance[]): Map<string, string> {
-  const groups = new Map<string, IAttendance[]>();
-  for (const attendance of attendances) {
-    if (!attendance.member) continue;
-    const group = groups.get(attendance.member.name) ?? [];
-    group.push(attendance);
-    groups.set(attendance.member.name, group);
-  }
-  const tags = new Map<string, string>();
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const years = group.map((a) => a.member!.birthYear);
-    const rest = group
-      .filter((a) => {
-        const year = a.member!.birthYear;
-        if (year === null || years.filter((y) => y === year).length > 1) return true;
-        tags.set(a.memberId, String(year).slice(2));
-        return false;
-      })
-      .sort((a, b) => a.checkedInAt.localeCompare(b.checkedInAt));
-    rest.forEach((a, i) => tags.set(a.memberId, ORDINALS[i] ?? `${i + 1}`));
-  }
-  return tags;
+  return sameNameTags(
+    attendances.flatMap((attendance) =>
+      attendance.member
+        ? [{ id: attendance.memberId, name: attendance.member.name, birthYear: attendance.member.birthYear, order: attendance.checkedInAt }]
+        : [],
+    ),
+  );
+}
+
+// 이름 바로 뒤에 붙는 꼬리표 글자 — 없으면 아무것도 그리지 않는다
+export function SameNameTag({ tag }: { tag?: string | null }) {
+  if (!tag) return null;
+  return <span className="tabular -ml-0.5 shrink-0 text-caption font-medium text-dim">{tag}</span>;
 }
 
 // 사람 이름 한 묶음 — 급수 · (왕관) · 이름 · (동명이인 꼬리표) · 성별 · (게스트). 순서를 여기 한 곳에서 정한다
@@ -122,7 +111,7 @@ export function PersonName({
       <GradeBadge grade={person.grade} />
       {crown && person.role && <RoleCrown role={person.role} />}
       <span className={nameClassName}>{person.name}</span>
-      {tag && <span className="tabular -ml-0.5 shrink-0 text-caption font-medium text-dim">{tag}</span>}
+      <SameNameTag tag={tag} />
       <GenderMarker gender={person.gender} />
       {guest && person.isGuest && <GuestMark size={guest} />}
     </>

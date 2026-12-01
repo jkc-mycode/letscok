@@ -4,7 +4,7 @@ import { IHistoryRankingEntry } from '@letscok/shared-types';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { AdminGate } from '@/components/admin-gate';
-import { PersonName } from '@/components/badges';
+import { PersonName, SameNameTagsProvider } from '@/components/badges';
 import { HistoryTabs, historyHref } from '@/components/history-tabs';
 import { CalendarIcon } from '@/components/icons';
 import { InstallPrompt } from '@/components/install-prompt';
@@ -83,6 +83,12 @@ function Ranking() {
   const { data: sessionDates } = useApiQuery<string[]>('/history/session-dates', '모임 날짜를 불러오지 못했습니다.');
   const sessionDaySet = useMemo(() => new Set(sessionDates ?? []), [sessionDates]);
 
+  // 동명이인 꼬리표 — 서버가 전체 명단 기준으로 매겨 준 값을 이름 묶음이 읽는 표로 옮긴다
+  const sameNameTags = useMemo(
+    () => new Map((entries ?? []).flatMap((entry) => (entry.sameNameTag ? [[entry.memberId, entry.sameNameTag] as const] : []))),
+    [entries],
+  );
+
   // 정렬 전환은 데이터가 통째로 와 있으므로 재요청 없이 클라이언트에서
   const sorted = useMemo(() => {
     if (!entries) return null;
@@ -151,35 +157,37 @@ function Ranking() {
         </p>
       )}
 
-      <div className="flex flex-col gap-2">
-        {sorted?.map((entry, index) => (
-          <Link
-            key={entry.memberId}
-            href={historyHref(`/admin/history/members/${entry.memberId}`, 'ranking', range ?? (months ? { months } : null))}
-            className={`flex items-center gap-2 rounded-xl border bg-panel p-3 transition-colors hover:bg-panel2 ${
-              entry.totalSessions === 0 ? 'border-line opacity-60' : 'border-line'
-            }`}
-          >
-            <span
-              // 100명부터는 세 자리 순위가 좁은 칸에서 줄바꿈된다 — 목록이 길 때만 칸을 넓혀 이름 자리를 아낀다
-              className={`${sorted.length >= 100 ? 'w-8' : 'w-6'} shrink-0 text-center font-mono text-sm font-bold whitespace-nowrap ${
-                index < 3 && entry.totalSessions > 0 ? 'text-court' : 'text-faint'
+      <SameNameTagsProvider value={sameNameTags}>
+        <div className="flex flex-col gap-2">
+          {sorted?.map((entry, index) => (
+            <Link
+              key={entry.memberId}
+              href={historyHref(`/admin/history/members/${entry.memberId}`, 'ranking', range ?? (months ? { months } : null))}
+              className={`flex items-center gap-2 rounded-xl border bg-panel p-3 transition-colors hover:bg-panel2 ${
+                entry.totalSessions === 0 ? 'border-line opacity-60' : 'border-line'
               }`}
             >
-              {index + 1}
-            </span>
-            <PersonName person={entry} nameClassName="truncate font-medium" guest="full" />
-            <span className="tabular ml-auto shrink-0 text-right font-mono text-xs text-dim">
-              출석 {entry.totalSessions}회 · 게임 {entry.totalGames}판
-              {entry.lastAttendedDate && (
-                <span className="block text-caption text-faint">
-                  최근 {entry.lastAttendedDate}
-                </span>
-              )}
-            </span>
-          </Link>
-        ))}
-      </div>
+              <span
+                // 100명부터는 세 자리 순위가 좁은 칸에서 줄바꿈된다 — 목록이 길 때만 칸을 넓혀 이름 자리를 아낀다
+                className={`${sorted.length >= 100 ? 'w-8' : 'w-6'} shrink-0 text-center font-mono text-sm font-bold whitespace-nowrap ${
+                  index < 3 && entry.totalSessions > 0 ? 'text-court' : 'text-faint'
+                }`}
+              >
+                {index + 1}
+              </span>
+              <PersonName person={{ ...entry, id: entry.memberId }} nameClassName="min-w-0 truncate font-medium" crown guest="auto" />
+              <span className="tabular ml-auto shrink-0 text-right font-mono text-xs text-dim">
+                출석 {entry.totalSessions}회 · 게임 {entry.totalGames}판
+                {entry.lastAttendedDate && (
+                  <span className="block text-caption text-faint">
+                    최근 {entry.lastAttendedDate}
+                  </span>
+                )}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </SameNameTagsProvider>
 
       {pickerOpen && (
         <DateRangeSheet

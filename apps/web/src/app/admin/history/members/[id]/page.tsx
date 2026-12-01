@@ -4,7 +4,7 @@ import { IHistoryMemberStats } from '@letscok/shared-types';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { AdminGate } from '@/components/admin-gate';
-import { GenderMarker, GradeBadge, GuestMark } from '@/components/badges';
+import { GenderMarker, GradeBadge, GuestMark, RoleCrown, SameNameTag } from '@/components/badges';
 import { HistoryBackLink, historyHref, useHistoryPeriod } from '@/components/history-tabs';
 import { InstallPrompt } from '@/components/install-prompt';
 import { rangeLabel } from '@/lib/calendar';
@@ -34,7 +34,9 @@ function MemberStats() {
         {stats && (
           <div className="mt-1 flex items-center gap-2">
             <GradeBadge grade={stats.grade} />
-            <h1 className="text-2xl font-bold">{stats.name}</h1>
+            <RoleCrown role={stats.role} />
+            <h1 className="min-w-0 truncate text-2xl font-bold">{stats.name}</h1>
+            <SameNameTag tag={stats.sameNameTag} />
             <GenderMarker gender={stats.gender} />
             {stats.isGuest && <GuestMark size="full" />}
           </div>
@@ -85,8 +87,10 @@ function MemberStats() {
                   className="flex items-center gap-3 rounded-xl bg-panel p-3 transition-colors hover:bg-panel2"
                 >
                   <span className="w-4 text-center text-xs font-bold text-faint">{index + 1}</span>
-                  <span className="font-medium">{partner.name}</span>
-                  <span className="tabular ml-auto font-mono text-xs text-dim">
+                  <RoleCrown role={partner.role} />
+                  <span className="min-w-0 truncate font-medium">{partner.name}</span>
+                  <SameNameTag tag={partner.sameNameTag} />
+                  <span className="tabular ml-auto shrink-0 font-mono text-xs text-dim">
                     {partner.gamesTogether}게임
                   </span>
                 </Link>
