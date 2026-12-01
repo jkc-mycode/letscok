@@ -1,6 +1,7 @@
 'use client';
 
 import { IMemberSummary, MemberRole } from '@letscok/shared-types';
+import { Fireworks } from 'fireworks-js';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PersonName } from '@/components/badges';
@@ -236,131 +237,38 @@ export function BirthdayCalendarModal({ onClose }: { onClose: () => void }) {
 // ===== 생일 축하 — 운영 화면을 열 때 오늘이 모임장·운영진의 생일이면 화면 가득 축하 문구와 폭죽을 띄운다 =====
 
 const BIRTHDAY_OFF_KEY = 'letscok-birthday-off'; // [오늘은 그만 보기]를 누른 날짜 — 이 기기에서 그날은 다시 뜨지 않는다
-const SHOW_MS = 8000; // 축하 화면이 떠 있는 시간 — 그 전에 아무 데나 누르면 닫힌다
-const BURSTS = 14;
-const BURST_GAP_MS = 430;
-const RISE_MS = 520; // 불꽃이 아래에서 솟아오르는 시간
-const FIREWORK_COLORS = ['--color-gold', '--color-court', '--color-pink', '--color-sky', '--color-amber', '--color-violet'];
+const SHOW_MS = 12000; // 축하 화면이 떠 있는 시간 — 그 전에 아무 데나 누르면 닫힌다
 
 const localDayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 
-interface Spark {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  born: number; // 터진 시각(ms)
-  life: number; // 사라지기까지(ms)
-  color: string;
-  twinkle: number; // 끝에서 깜빡이는 박자 — 0이면 깜빡이지 않는다
-}
-
-// 아래에서 솟아올라 두 겹으로 터지는 폭죽 — 축하 화면이 떠 있는 동안 화면 곳곳에서 이어진다
-function Fireworks() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+// 불꽃놀이 — 아래에서 솟아올라 터지는 폭죽이 축하 화면이 떠 있는 동안 이어진다. 그리기는 fireworks-js 에 맡긴다
+function BirthdayFireworks() {
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    const ratio = window.devicePixelRatio || 1;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    canvas.width = width * ratio;
-    canvas.height = height * ratio;
-    ctx.scale(ratio, ratio);
-    ctx.lineCap = 'round';
-    const root = document.documentElement;
-    const style = getComputedStyle(root);
-    const colors = FIREWORK_COLORS.map((name) => style.getPropertyValue(name).trim());
-    // 어두운 바탕에서는 겹친 불꽃이 더 밝게 빛난다. 밝은 바탕에서는 색이 날아가므로 그대로 그린다
-    ctx.globalCompositeOperation = root.dataset.theme === 'light' ? 'source-over' : 'lighter';
-    const reach = Math.min(width, height) * 0.017; // 화면이 작으면 작게 퍼진다
-
-    // 터질 자리와 시각을 미리 정한다 — 화면을 세 칸으로 나눠 돌아가며, 처음 셋은 한꺼번에
-    const bursts = Array.from({ length: BURSTS }, (_, i) => ({
-      at: (i < 3 ? i * 140 : (i - 2) * BURST_GAP_MS) + Math.random() * 160,
-      x: width * (0.1 + (((i * 2) % 3) + Math.random()) * 0.8 / 3),
-      y: height * (0.12 + Math.random() * 0.4),
-      color: colors[i % colors.length],
-      accent: colors[(i + 2) % colors.length],
-      fired: false,
-    }));
-    const sparks: Spark[] = [];
-    const startedAt = performance.now();
-    let last = startedAt;
-    let frame = 0;
-
-    const tick = (now: number) => {
-      const elapsed = now - startedAt;
-      const step = Math.min(32, now - last) / 16.7; // 화면 주사율이 달라도 같은 빠르기
-      last = now;
-      ctx.clearRect(0, 0, width, height);
-      for (const burst of bursts) {
-        if (burst.fired || elapsed < burst.at) continue;
-        const rise = (elapsed - burst.at) / RISE_MS;
-        if (rise < 1) {
-          // 솟아오르는 줄기 — 위로 갈수록 느려진다
-          const eased = 1 - (1 - rise) ** 3;
-          const y = height - (height - burst.y) * eased;
-          ctx.globalAlpha = 0.9 - rise * 0.5;
-          ctx.strokeStyle = burst.color;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(burst.x, y + 26 * (1 - rise));
-          ctx.lineTo(burst.x, y);
-          ctx.stroke();
-          continue;
-        }
-        burst.fired = true;
-        // 바깥 겹은 크게, 안쪽 겹은 다른 색으로 작게
-        for (const ring of [
-          { count: 64, speed: 1, color: burst.color },
-          { count: 32, speed: 0.55, color: burst.accent },
-        ]) {
-          for (let i = 0; i < ring.count; i++) {
-            const angle = (Math.PI * 2 * i) / ring.count + Math.random() * 0.1;
-            const speed = reach * ring.speed * (0.75 + Math.random() * 0.25);
-            sparks.push({
-              x: burst.x,
-              y: burst.y,
-              vx: Math.cos(angle) * speed,
-              vy: Math.sin(angle) * speed,
-              born: now,
-              life: 1300 + Math.random() * 700,
-              color: ring.color,
-              twinkle: Math.random() < 0.35 ? 60 + Math.random() * 60 : 0,
-            });
-          }
-        }
-      }
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const spark = sparks[i];
-        const age = (now - spark.born) / spark.life;
-        if (age >= 1) {
-          sparks.splice(i, 1);
-          continue;
-        }
-        const fromX = spark.x;
-        const fromY = spark.y;
-        spark.vx *= 0.962 ** step;
-        spark.vy = spark.vy * 0.962 ** step + 0.04 * step; // 느려지면서 살짝 가라앉는다
-        spark.x += spark.vx * step;
-        spark.y += spark.vy * step;
-        const blink = spark.twinkle && age > 0.55 ? (Math.floor(now / spark.twinkle) % 2 ? 1 : 0.15) : 1;
-        ctx.globalAlpha = (1 - age) ** 1.3 * blink;
-        ctx.strokeStyle = spark.color;
-        ctx.lineWidth = 2.2 - age;
-        ctx.beginPath();
-        ctx.moveTo(fromX - spark.vx * 3, fromY - spark.vy * 3); // 지나온 쪽으로 꼬리
-        ctx.lineTo(spark.x, spark.y);
-        ctx.stroke();
-      }
-      if (sparks.length > 0 || bursts.some((burst) => !burst.fired)) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    const box = boxRef.current;
+    if (!box) return;
+    const phone = window.innerWidth < 640; // 폰에서는 불꽃 수를 줄여 버벅이지 않게
+    const fireworks = new Fireworks(box, {
+      rocketsPoint: { min: 15, max: 85 }, // 화면 아래 어디서든 쏘아 올린다
+      intensity: phone ? 22 : 38,
+      particles: phone ? 70 : 110,
+      explosion: phone ? 6 : 8,
+      traceLength: 3,
+      traceSpeed: 9,
+      flickering: 60,
+      friction: 0.965,
+      gravity: 0.9,
+      opacity: 0.3, // 낮을수록 잔광이 길게 남는다
+      delay: { min: 12, max: 28 },
+      brightness: { min: 55, max: 85 },
+      decay: { min: 0.005, max: 0.01 }, // 작을수록 불꽃이 오래 남는다 — 한 발이 2~3초쯤 떠 있다
+      lineWidth: { explosion: { min: 1.2, max: 3.2 }, trace: { min: 1, max: 2 } },
+      mouse: { click: false, move: false, max: 1 },
+    });
+    fireworks.start(); // launch()는 쏜 폭죽이 지면 전체를 멈추므로 쓰지 않는다
+    return () => fireworks.stop(true);
   }, []);
-  return <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />;
+  return <div ref={boxRef} aria-hidden className="pointer-events-none absolute inset-0" />;
 }
 
 // 한 글자씩 아래에서 올라오는 큰 글자
@@ -437,7 +345,7 @@ export function BirthdayCelebration() {
           transition={{ duration: 0.4 }}
           className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-bg/85 px-6 text-center backdrop-blur-sm select-none"
         >
-          {!calm && <Fireworks />}
+          {!calm && <BirthdayFireworks />}
           <div className="relative flex flex-col items-center gap-[2vh]">
             <motion.p
               initial={{ opacity: 0, letterSpacing: '0.1em' }}

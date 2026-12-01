@@ -13,6 +13,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@letscok/shared-types": "workspace:*",
     "@sentry/nextjs": "^10.78.0",
+    "fireworks-js": "2.10.8",
     "motion": "^12.42.2",
     "next": "^15.5.28",
     "react": "^19.0.0",
