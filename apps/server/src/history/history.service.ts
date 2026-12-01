@@ -12,6 +12,19 @@ import { COUNTED_ATTENDANCE, memberAttendanceStats } from '../common/utils/membe
 import { withSlots } from '../common/utils/game-slots';
 import { PrismaService } from '../prisma/prisma.service';
 
+type DayRange = { from: Date; to: Date };
+
+// 집계할 모임 날짜 범위 — 랭킹과 개인 전적이 같은 경계를 써야 랭킹 줄의 숫자와 개인 화면의 숫자가 같다
+// 달력으로 고른 기간(range)이 있으면 개월 수는 무시한다
+function periodOf(months?: number, range?: DayRange): { since?: Date; until?: Date } {
+  if (range) return { since: range.from, until: range.to };
+  if (!months) return {};
+  const since = new Date();
+  since.setMonth(since.getMonth() - months);
+  since.setUTCHours(24, 0, 0, 0); // 모임 날짜에는 시각이 없다 — N개월 전 지금 시각보다 뒤인 첫 날짜로 맞춘다
+  return { since };
+}
+
 // 히스토리/전적 조회 — 전부 읽기 전용. 이미 쌓인 데이터의 집계라 사전 집계 테이블 없이
 // 조회 시 계산한다 (주 1~2회 모임 × 수십 명 규모 — 느려지면 그때 측정 후 도입)
 @Injectable()
@@ -119,12 +132,8 @@ export class HistoryService {
   // 참여 랭킹 — 전체 모임원의 출석·게임 수 순위 (멤버 색인 겸용이라 0회도 포함해 맨 아래로)
   // months 지정 시 최근 N개월 출석만 집계 (전체 vs 요즘 활발한 사람 구분용)
   // range 지정 시 그 날짜 사이(양 끝 포함) 모임만 집계하고, 그 기간에 안 나온 사람은 뺀다(하루만 골라도 0회 줄이 길게 붙지 않게)
-  async getRanking(months?: number, range?: { from: Date; to: Date }): Promise<IHistoryRankingEntry[]> {
-    let since: Date | undefined = range?.from;
-    if (!range && months) {
-      since = new Date();
-      since.setMonth(since.getMonth() - months);
-    }
+  async getRanking(months?: number, range?: DayRange): Promise<IHistoryRankingEntry[]> {
+    const period = periodOf(months, range);
 
     const [members, byMember] = await Promise.all([
       // 삭제(익명화 포함) 회원 제외 — 명단 삭제 기능이 생기며 표면화된 기존 버그 수정.
@@ -133,7 +142,7 @@ export class HistoryService {
         where: { deletedAt: null },
         orderBy: { name: 'asc' },
       }),
-      memberAttendanceStats(this.prisma, { since, until: range?.to }),
+      memberAttendanceStats(this.prisma, period),
     ]);
 
     return members
@@ -171,15 +180,18 @@ export class HistoryService {
   }
 
   // 개인 전적 — 누적 출석/게임 + 함께 뛴 파트너 top 5 + 최근 모임별 게임 수
-  async getMemberStats(memberId: string): Promise<IHistoryMemberStats> {
+  // months·range 는 랭킹과 같은 뜻 — 주면 모든 숫자를 그 기간으로만 세고, 모임 목록도 최근 10개 대신 그 기간 전부를 준다
+  async getMemberStats(memberId: string, months?: number, range?: DayRange): Promise<IHistoryMemberStats> {
     const member = await this.prisma.member.findUnique({ where: { id: memberId } });
     if (!member) {
       throw new NotFoundException('모임원을 찾을 수 없습니다.');
     }
 
     // 출석 이력 (세션 날짜 포함, 최신순) — 총 출석·총 게임·최근 출석일·최근 모임 목록의 원천. 콕 확인한 출석만
+    const { since, until } = periodOf(months, range);
+    const inPeriod = since || until ? { session: { date: { gte: since, lte: until } } } : {};
     const attendances = await this.prisma.attendance.findMany({
-      where: { memberId, ...COUNTED_ATTENDANCE },
+      where: { memberId, ...COUNTED_ATTENDANCE, ...inPeriod },
       include: { session: true },
       orderBy: [{ session: { date: 'desc' } }, { session: { openedAt: 'desc' } }],
     });
@@ -187,7 +199,7 @@ export class HistoryService {
     // 이 사람이 뛴 완료 게임들 → 같은 게임의 다른 참가자를 세면 파트너 통계
     const myGamePlayers = await this.prisma.gamePlayer.findMany({
       where: {
-        attendance: { memberId },
+        attendance: { memberId, ...inPeriod },
         game: { status: 'FINISHED' },
       },
       select: { gameId: true },
@@ -211,7 +223,8 @@ export class HistoryService {
       partnerCounts.set(other.id, entry);
     }
 
-    const recentParts = await this.dayParts(attendances.slice(0, 10).map((attendance) => attendance.session));
+    const listed = since || until ? attendances : attendances.slice(0, 10);
+    const recentParts = await this.dayParts(listed.map((attendance) => attendance.session));
     return {
       memberId: member.id,
       name: member.name,
@@ -225,7 +238,7 @@ export class HistoryService {
         .map(([id, { name, count }]) => ({ memberId: id, name, gamesTogether: count }))
         .sort((x, y) => y.gamesTogether - x.gamesTogether)
         .slice(0, 5),
-      recentSessions: attendances.slice(0, 10).map((attendance) => ({
+      recentSessions: listed.map((attendance) => ({
         sessionId: attendance.sessionId,
         date: toDateString(attendance.session.date),
         part: recentParts.get(attendance.sessionId) ?? null,

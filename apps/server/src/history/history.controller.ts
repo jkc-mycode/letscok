@@ -38,6 +38,9 @@ function parseRange(from?: string, to?: string): { from: Date; to: Date } | unde
   return range;
 }
 
+// 개월 수는 1~24 로 — 없거나 0 이면 기간 없음
+const clampMonths = (months?: number) => (months ? Math.min(24, Math.max(1, months)) : undefined);
+
 // 히스토리/전적은 운영진 전용 (공개 범위 결정 2026-07-09)
 @Controller('history')
 @UseGuards(AdminGuard)
@@ -69,10 +72,7 @@ export class HistoryController {
   ): Promise<IApiResponse<IHistoryRankingEntry[]>> {
     return {
       success: true,
-      data: await this.historyService.getRanking(
-        months ? Math.min(24, Math.max(1, months)) : undefined,
-        parseRange(from, to),
-      ),
+      data: await this.historyService.getRanking(clampMonths(months), parseRange(from, to)),
     };
   }
 
@@ -89,11 +89,15 @@ export class HistoryController {
     return { success: true, data: await this.historyService.getSessionDetail(id) };
   }
 
+  // 개인 전적 — months·from·to 는 랭킹과 같다. 주면 그 기간의 기록만 센다
   @Get('members/:id')
   async getMemberStats(
     @Param('id') id: string,
+    @Query('months', new ParseIntPipe({ optional: true })) months?: number,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ): Promise<IApiResponse<IHistoryMemberStats>> {
-    return { success: true, data: await this.historyService.getMemberStats(id) };
+    return { success: true, data: await this.historyService.getMemberStats(id, clampMonths(months), parseRange(from, to)) };
   }
 
   // 개인 출석 이력 — 전체를 최신순으로 쪽 단위(무한 스크롤)

@@ -350,6 +350,59 @@ describe('getMemberStats', () => {
     expect(stats.recentSessions.map((r) => r.date)).toEqual(['2026-01-08', '2026-01-01']);
   });
 
+  it('기간을 주면 그 기간의 출석·게임·파트너만 세고, 모임 목록은 10개로 자르지 않는다', async () => {
+    const me = await seedMember('본인');
+    const inside = await seedMember('기간안');
+    const outside = await seedMember('기간밖');
+    // 3월 1일~12일 매일 출석 — 기간(3/1~3/12) 안의 모임이 10개를 넘는다
+    const days = Array.from({ length: 12 }, (_, i) => `2026-03-${String(i + 1).padStart(2, '0')}`);
+    for (const day of days) {
+      const session = await seedClosedSession(day);
+      await seedAttendance(session.id, me.id, 1);
+    }
+    const first = await prisma.session.findFirstOrThrow({ where: { date: new Date('2026-03-01') } });
+    const mine = await prisma.attendance.findFirstOrThrow({ where: { sessionId: first.id, memberId: me.id } });
+    await seedFinishedGame(first.id, [mine.id, (await seedAttendance(first.id, inside.id, 1)).id]);
+    // 기간 다음 날 — 출석도, 함께 뛴 게임도 빠져야 한다
+    const after = await seedClosedSession('2026-03-13');
+    const late = await seedAttendance(after.id, me.id, 4);
+    await seedFinishedGame(after.id, [late.id, (await seedAttendance(after.id, outside.id, 4)).id]);
+
+    const stats = await service.getMemberStats(me.id, undefined, {
+      from: new Date('2026-03-01'),
+      to: new Date('2026-03-12'),
+    });
+
+    expect(stats).toMatchObject({ totalSessions: 12, totalGames: 12, lastAttendedDate: '2026-03-12' });
+    expect(stats.recentSessions.map((r) => r.date)).toEqual([...days].reverse());
+    expect(stats.topPartners.map((p) => p.name)).toEqual(['기간안']);
+
+    // 기간이 없으면 전체 기록에 최근 10개
+    const all = await service.getMemberStats(me.id);
+    expect(all).toMatchObject({ totalSessions: 13, totalGames: 16 });
+    expect(all.recentSessions).toHaveLength(10);
+    expect(all.topPartners).toHaveLength(2);
+  });
+
+  it('개월 수를 주면 같은 개월 수의 랭킹과 숫자가 같다', async () => {
+    const old = new Date();
+    old.setMonth(old.getMonth() - 4);
+    const recent = new Date();
+    recent.setDate(recent.getDate() - 1);
+    const oldSession = await seedClosedSession(old.toISOString().slice(0, 10));
+    const recentSession = await seedClosedSession(recent.toISOString().slice(0, 10));
+    const me = await seedMember('본인');
+    await seedAttendance(oldSession.id, me.id, 5);
+    await seedAttendance(recentSession.id, me.id, 2);
+
+    const stats = await service.getMemberStats(me.id, 1);
+    const [row] = await service.getRanking(1);
+
+    expect(stats).toMatchObject({ totalSessions: 1, totalGames: 2 });
+    expect(stats.recentSessions).toHaveLength(1);
+    expect(row).toMatchObject({ totalSessions: stats.totalSessions, totalGames: stats.totalGames });
+  });
+
   it('없는 모임원은 404, 게임 이력 없는 모임원은 빈 통계', async () => {
     await expect(service.getMemberStats('none')).rejects.toThrow(NotFoundException);
 
