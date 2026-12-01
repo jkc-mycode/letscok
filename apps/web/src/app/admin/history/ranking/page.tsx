@@ -4,7 +4,7 @@ import { IHistoryRankingEntry } from '@letscok/shared-types';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { AdminGate } from '@/components/admin-gate';
-import { AttendanceNoticeSheet } from '@/components/attendance-notice-sheet';
+import { AttendanceNoticeSheet, WaiverListSheet } from '@/components/attendance-notice-sheet';
 import { PersonName, SameNameTagsProvider } from '@/components/badges';
 import { HistoryTabs, historyHref } from '@/components/history-tabs';
 import { CalendarIcon } from '@/components/icons';
@@ -55,6 +55,7 @@ function Ranking() {
   });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
+  const [waiversOpen, setWaiversOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>(() =>
     new URLSearchParams(window.location.search).get('sort') === 'games' ? 'games' : 'sessions',
   );
@@ -116,13 +117,21 @@ function Ranking() {
         </Link>
         <div className="mt-1 flex items-center justify-between gap-2">
           <h1 className="text-2xl font-bold">참여 랭킹</h1>
-          {/* 매달 초 단톡방에 올리는 이달의 출석 글 만들기 */}
-          <button
-            onClick={() => setNoticeOpen(true)}
-            className="tap h-8 shrink-0 rounded-lg border border-line px-3 text-xs font-medium whitespace-nowrap text-dim"
-          >
-            출석 공지 만들기
-          </button>
+          {/* 매달 초 단톡방에 올리는 이달의 출석 글 만들기, 그 글로 준 콕 면제권 현황 */}
+          <div className="flex shrink-0 gap-1.5">
+            <button
+              onClick={() => setNoticeOpen(true)}
+              className="tap h-8 rounded-lg border border-line px-3 text-xs font-medium whitespace-nowrap text-dim"
+            >
+              출석 공지
+            </button>
+            <button
+              onClick={() => setWaiversOpen(true)}
+              className="tap h-8 rounded-lg border border-line px-3 text-xs font-medium whitespace-nowrap text-dim"
+            >
+              면제권
+            </button>
+          </div>
         </div>
         <p className="mt-1 text-xs text-faint">승패가 아니라 출석·게임 수 기준이에요</p>
       </header>
@@ -228,6 +237,7 @@ function Ranking() {
         />
       )}
       {noticeOpen && <AttendanceNoticeSheet onClose={() => setNoticeOpen(false)} />}
+      {waiversOpen && <WaiverListSheet onClose={() => setWaiversOpen(false)} />}
     </main>
   );
 }

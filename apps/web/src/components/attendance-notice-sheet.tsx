@@ -1,9 +1,10 @@
 'use client';
 
-import { IHistoryMonthlyAttendance } from '@letscok/shared-types';
+import { IHistoryMonthlyAttendance, IShuttleWaiver, ShuttleWaiverKind } from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { Sheet } from '@/components/sheet';
-import { WEEKDAYS, shiftMonth, type MonthView } from '@/lib/calendar';
+import { api, ApiError } from '@/lib/api';
+import { WEEKDAYS, dayKey, shiftMonth, todayKey, type MonthView } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 import { useCopy } from '@/lib/use-copy';
 
@@ -12,7 +13,7 @@ const DEFAULT_MIN_COUNT = 10; // 다회 출석자 기준 횟수 — 모임이 �
 const pad = (n: number) => String(n).padStart(2, '0');
 const weekdayOf = (year: number, month: number, day: number) => WEEKDAYS[new Date(year, month - 1, day).getDay()];
 
-type Row = { name: string; count: number };
+type Row = { memberId: string; name: string; count: number };
 
 // 단톡방에 올리는 글 — 달, 명단, 면제권 사용 기간만 바뀌고 나머지 문구는 고정이다
 function noticeText(view: MonthView, mvps: Row[], regulars: Row[], eventIncluded: boolean): string {
@@ -84,14 +85,16 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
       return next;
     });
 
-  const generated = useMemo(() => {
-    if (!data) return '';
+  // 공지에 올릴 사람 — 글과 면제권 발급이 같은 명단을 쓴다
+  const picked = useMemo(() => {
+    if (!data) return null;
     const counted = data.sessions.filter((session) => !excluded.has(session.id));
     const dateOf = new Map(counted.map((session) => [session.id, session.date]));
     // 면제권은 모임원 혜택이라 게스트는 뺀다. 같은 날 두 모임에 다 나와도 하루 1회(랭킹과 같은 기준)
     const rows = data.members
       .filter((member) => !member.isGuest)
       .map((member) => ({
+        memberId: member.memberId,
         name: member.sameNameTag ? `${member.name} ${member.sameNameTag}` : member.name,
         count: new Set(member.sessionIds.flatMap((id) => dateOf.get(id) ?? [])).size,
       }))
@@ -99,14 +102,54 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ko'));
     const mvps = rows.filter((row) => row.count === rows[0].count); // 1위가 동률이면 모두 MVP
     const regulars = rows.filter((row) => row.count >= minCount && row.count < rows[0].count);
-    return noticeText(view, mvps, regulars, counted.some((session) => session.label));
-  }, [data, excluded, minCount, view]);
+    return { mvps, regulars, eventIncluded: counted.some((session) => session.label) };
+  }, [data, excluded, minCount]);
+  const generated = useMemo(
+    () => (picked ? noticeText(view, picked.mvps, picked.regulars, picked.eventIncluded) : ''),
+    [picked, view],
+  );
 
   // 글 상자에서 고친 내용 — 달, 모임, 기준을 바꿔 글이 새로 만들어지면 버린다
   const [edited, setEdited] = useState<string | null>(null);
   useEffect(() => setEdited(null), [generated]);
   const text = edited ?? generated;
   const { copied, copy } = useCopy(text);
+
+  // 면제권 발급 — 공지의 사용 기간(다음 달 한 달)으로, MVP는 하루 면제, 다회 출석자는 1개 면제
+  // 글 상자에서 이름을 손으로 고친 것은 반영되지 않는다(위 명단 그대로 발급)
+  const useMonth = shiftMonth(view, 1);
+  const { data: issued, setData: setIssued } = useApiQuery<IShuttleWaiver[]>(
+    `/waivers?month=${useMonth.year}-${pad(useMonth.month)}`,
+    '면제권을 불러오지 못했습니다.',
+  );
+  const [issuing, setIssuing] = useState(false);
+  const [issueNote, setIssueNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => setIssueNote(null), [generated]);
+  const grantCount = picked ? picked.mvps.length + picked.regulars.length : 0;
+  const issue = async () => {
+    if (!picked) return;
+    setIssuing(true);
+    try {
+      const waivers = await api<IShuttleWaiver[]>('/waivers/issue', {
+        method: 'POST',
+        admin: true,
+        body: {
+          validFrom: dayKey(useMonth.year, useMonth.month, 1),
+          validUntil: dayKey(useMonth.year, useMonth.month, new Date(useMonth.year, useMonth.month, 0).getDate()),
+          grants: [
+            ...picked.mvps.map((row) => ({ memberId: row.memberId, kind: ShuttleWaiverKind.FULL })),
+            ...picked.regulars.map((row) => ({ memberId: row.memberId, kind: ShuttleWaiverKind.ONE })),
+          ],
+        },
+      });
+      setIssued(waivers);
+      setIssueNote({ ok: true, text: `하루 면제 ${picked.mvps.length}명, 1개 면제 ${picked.regulars.length}명에게 발급했어요` });
+    } catch (e) {
+      setIssueNote({ ok: false, text: e instanceof ApiError ? e.message : '발급하지 못했습니다.' });
+    } finally {
+      setIssuing(false);
+    }
+  };
 
   return (
     <Sheet
@@ -205,6 +248,101 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
           <p className="shrink-0 text-caption text-faint">
             글 상자에서 바로 고칠 수 있어요. 달이나 모임, 기준을 바꾸면 고친 내용은 새 글로 바뀌어요
           </p>
+
+          <div className="flex shrink-0 items-center gap-2 rounded-xl bg-panel2 px-3 py-2.5">
+            <p className={`min-w-0 flex-1 text-caption break-keep ${issueNote ? (issueNote.ok ? 'text-court' : 'text-coral') : 'text-dim'}`}>
+              {issueNote?.text ??
+                (issued?.length
+                  ? `${useMonth.month}월 면제권이 ${issued.length}명에게 발급되어 있어요. 다시 누르면 위 명단으로 맞춰요`
+                  : `위 명단 ${grantCount}명에게 ${useMonth.month}월에 쓸 면제권을 발급해요`)}
+            </p>
+            <button
+              onClick={() => void issue()}
+              disabled={issuing || grantCount === 0}
+              className="tap h-9 shrink-0 rounded-lg border border-court/50 px-3 text-xs font-bold whitespace-nowrap text-court disabled:opacity-40"
+            >
+              {issuing ? '발급 중...' : issued?.length ? '다시 발급' : '면제권 발급'}
+            </button>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+const KIND_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제', ONE: '1개 면제' };
+
+// 콕 면제권 현황 — 그 달에 쓰는 면제권을 누가 받았고 썼는지
+export function WaiverListSheet({ onClose }: { onClose: () => void }) {
+  const today = useMemo(todayKey, []);
+  const [view, setView] = useState<MonthView>(() => {
+    const [year, month] = today.split('-').map(Number);
+    return { year, month };
+  });
+  const { data: waivers, error } = useApiQuery<IShuttleWaiver[]>(
+    `/waivers?month=${view.year}-${pad(view.month)}`,
+    '면제권을 불러오지 못했습니다.',
+  );
+  const usedCount = waivers?.filter((waiver) => waiver.usedDate).length ?? 0;
+
+  return (
+    <Sheet
+      ariaLabel="콕 면제권"
+      onClose={onClose}
+      header={<h2 className="shrink-0 text-lg font-bold whitespace-nowrap text-court">콕 면제권</h2>}
+    >
+      <div className="flex shrink-0 items-center justify-between">
+        <button onClick={() => setView((v) => shiftMonth(v, -1))} aria-label="이전 달" className="h-11 w-11 rounded-xl bg-panel2 text-dim">
+          ‹
+        </button>
+        <p className="text-body font-bold">
+          {view.year}년 {view.month}월
+        </p>
+        <button onClick={() => setView((v) => shiftMonth(v, 1))} aria-label="다음 달" className="h-11 w-11 rounded-xl bg-panel2 text-dim">
+          ›
+        </button>
+      </div>
+
+      {error && <p className="py-6 text-center text-sm text-coral">{error}</p>}
+      {!error && !waivers && <p className="py-6 text-center text-sm text-dim">불러오는 중...</p>}
+      {waivers?.length === 0 && (
+        <p className="py-6 text-center text-sm break-keep text-faint">
+          이 달에 쓰는 면제권이 없어요. 랭킹의 출석 공지에서 발급할 수 있어요
+        </p>
+      )}
+      {waivers && waivers.length > 0 && (
+        <>
+          <p className="shrink-0 text-caption text-dim">
+            {waivers.length}명 중 {usedCount}명 사용 · 사용은 관제판에서 콕 확인할 때 기록해요
+          </p>
+          <div className="flex flex-col gap-1.5">
+            {waivers.map((waiver) => {
+              const [, usedMonth, usedDay] = (waiver.usedDate ?? '').split('-').map(Number);
+              const expired = !waiver.usedDate && waiver.validUntil < today;
+              return (
+                <div key={waiver.id} className="flex items-center gap-2 rounded-lg bg-panel2 px-3 py-2 text-sm">
+                  <span className="min-w-0 truncate font-medium">
+                    {waiver.name}
+                    {waiver.sameNameTag && <span className="ml-1 text-caption text-dim">{waiver.sameNameTag}</span>}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-md px-1.5 py-0.5 text-caption font-bold whitespace-nowrap ${
+                      waiver.kind === 'FULL' ? 'bg-gold/15 text-gold' : 'bg-court/10 text-court'
+                    }`}
+                  >
+                    {KIND_LABEL[waiver.kind]}
+                  </span>
+                  <span
+                    className={`tabular ml-auto shrink-0 text-xs whitespace-nowrap ${
+                      waiver.usedDate ? 'text-dim' : expired ? 'text-faint line-through' : 'text-amber'
+                    }`}
+                  >
+                    {waiver.usedDate ? `${usedMonth}/${usedDay} 사용` : expired ? '소멸' : '미사용'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </>
       )}
     </Sheet>
