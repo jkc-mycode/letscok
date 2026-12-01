@@ -228,7 +228,7 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
             >
               −
             </button>
-            <span className="w-14 text-center text-body-sm font-bold tabular">{minCount}회 이상</span>
+            <span className="w-20 text-center text-body-sm font-bold whitespace-nowrap tabular">{minCount}회 이상</span>
             <button
               onClick={() => setMinCount((count) => count + 1)}
               aria-label="기준 횟수 늘리기"
