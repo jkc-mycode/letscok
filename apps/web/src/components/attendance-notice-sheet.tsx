@@ -2,6 +2,7 @@
 
 import { IHistoryMonthlyAttendance, IShuttleWaiver, MemberRole, ShuttleWaiverKind } from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
+import { ConfirmButton } from '@/components/confirm-button';
 import { Sheet } from '@/components/sheet';
 import { api, ApiError } from '@/lib/api';
 import { WEEKDAYS, dayKey, shiftMonth, todayKey, type MonthView } from '@/lib/calendar';
@@ -281,10 +282,22 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
     const [year, month] = today.split('-').map(Number);
     return { year, month };
   });
-  const { data: waivers, error } = useApiQuery<IShuttleWaiver[]>(
+  const { data: waivers, error, setData: setWaivers } = useApiQuery<IShuttleWaiver[]>(
     `/waivers?month=${view.year}-${pad(view.month)}`,
     '면제권을 불러오지 못했습니다.',
   );
+  // 사용 취소 — 모임이 끝났거나 그 사람이 퇴장해서 관제판에서 되돌릴 수 없을 때 여기서 미사용으로 돌린다
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  useEffect(() => setCancelError(null), [view]);
+  const cancelUse = async (waiver: IShuttleWaiver) => {
+    setCancelError(null);
+    try {
+      await api(`/attendances/${waiver.usedAttendanceId}/waiver`, { method: 'DELETE', admin: true });
+      setWaivers((prev) => prev?.map((w) => (w.id === waiver.id ? { ...w, usedDate: null, usedAttendanceId: null } : w)) ?? prev);
+    } catch (e) {
+      setCancelError(e instanceof ApiError ? e.message : '사용 취소에 실패했습니다.');
+    }
+  };
   const usedCount = waivers?.filter((waiver) => waiver.usedDate).length ?? 0;
 
   return (
@@ -315,8 +328,10 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
       {waivers && waivers.length > 0 && (
         <>
           <p className="shrink-0 text-caption text-dim">
-            {waivers.length}명 중 {usedCount}명 사용 · 사용은 관제판에서 콕 확인할 때 기록해요
+            {waivers.length}명 중 {usedCount}명 사용 · 사용은 관제판에서 콕 확인할 때 기록해요. 잘못 기록했으면 사용 날짜를 두 번 눌러
+            취소하세요
           </p>
+          {cancelError && <p className="shrink-0 text-caption text-coral">{cancelError}</p>}
           <div className="flex flex-col gap-1.5">
             {waivers.map((waiver) => {
               const [, usedMonth, usedDay] = (waiver.usedDate ?? '').split('-').map(Number);
@@ -334,13 +349,20 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
                   >
                     {KIND_LABEL[waiver.kind]}
                   </span>
-                  <span
-                    className={`tabular ml-auto shrink-0 text-xs whitespace-nowrap ${
-                      waiver.usedDate ? 'text-dim' : expired ? 'text-faint line-through' : 'text-amber'
-                    }`}
-                  >
-                    {waiver.usedDate ? `${usedMonth}/${usedDay} 사용` : expired ? '소멸' : '미사용'}
-                  </span>
+                  {waiver.usedDate ? (
+                    <ConfirmButton
+                      label={`${usedMonth}/${usedDay} 사용`}
+                      confirmLabel="사용 취소"
+                      title="두 번 누르면 사용 취소"
+                      onConfirm={() => void cancelUse(waiver)}
+                      className="tap tabular ml-auto h-8 shrink-0 rounded-lg px-2 text-xs whitespace-nowrap"
+                      idleCls="border border-line text-dim"
+                    />
+                  ) : (
+                    <span className={`tabular ml-auto shrink-0 text-xs whitespace-nowrap ${expired ? 'text-faint line-through' : 'text-amber'}`}>
+                      {expired ? '소멸' : '미사용'}
+                    </span>
+                  )}
                 </div>
               );
             })}
