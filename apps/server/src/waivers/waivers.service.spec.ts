@@ -138,3 +138,23 @@ describe('use · cancelUse', () => {
     expect((await service.list(2026, 12))[0]).toMatchObject({ usedDate: null, usedAttendanceId: null });
   });
 });
+
+describe('usableDays', () => {
+  it('사용 기간 안에 그 사람이 나온 모임만 오래된 순으로 주고, 고른 날로 뒤늦게 사용을 기록할 수 있다', async () => {
+    const member = await seedMember('가람');
+    const other = await seedMember('나래');
+    await service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }] });
+    const [waiver] = await service.list(2026, 12);
+    const late = await seedAttendance(member.id, '2026-12-20');
+    const early = await seedAttendance(member.id, '2026-12-03');
+    await seedAttendance(member.id, '2026-11-30'); // 기간 밖
+    await seedAttendance(other.id, '2026-12-10'); // 다른 사람
+
+    expect(await service.usableDays(waiver.id)).toEqual([
+      { attendanceId: early.id, date: '2026-12-03', label: null },
+      { attendanceId: late.id, date: '2026-12-20', label: null },
+    ]);
+    expect(await service.use(early.id)).toMatchObject({ id: waiver.id, usedDate: '2026-12-03' });
+    await expect(service.usableDays('none')).rejects.toThrow(NotFoundException);
+  });
+});

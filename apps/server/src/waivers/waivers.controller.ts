@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { IApiResponse, ISessionWaiver, IShuttleWaiver } from '@letscok/shared-types';
+import { IApiResponse, ISessionWaiver, IShuttleWaiver, IWaiverUsableDay } from '@letscok/shared-types';
 import { AdminGuard } from '../common/guards/admin.guard';
 import { IssueWaiversDto } from './dto/issue-waivers.dto';
 import { WaiversService } from './waivers.service';
@@ -21,6 +21,12 @@ export class WaiversController {
   @Post('waivers/issue')
   async issue(@Body() dto: IssueWaiversDto): Promise<IApiResponse<IShuttleWaiver[]>> {
     return { success: true, data: await this.waiversService.issue(dto) };
+  }
+
+  // 현황 팝업에서 뒤늦게 사용을 기록할 때 고를 날짜들
+  @Get('waivers/:id/usable-days')
+  async usableDays(@Param('id') id: string): Promise<IApiResponse<IWaiverUsableDay[]>> {
+    return { success: true, data: await this.waiversService.usableDays(id) };
   }
 
   // 관제판 — 이 모임 출석자 중 면제권을 쓸 수 있는 사람과 오늘 쓴 사람

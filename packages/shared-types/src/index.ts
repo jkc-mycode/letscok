@@ -522,6 +522,13 @@ export interface IHistoryMonthlyAttendance {
   }[];
 }
 
+// 면제권을 쓴 날로 고를 수 있는 출석 — 관제판에서 기록을 놓쳤거나 잘못 취소했을 때 현황 팝업에서 고른다
+export interface IWaiverUsableDay {
+  attendanceId: string;
+  date: string; // YYYY-MM-DD
+  label: string | null; // 모임 이름표(여복·남복 등)
+}
+
 // 콕 면제권 한 장 — 운영진 전용 응답. 한 사람은 한 사용 기간에 한 장
 export interface IShuttleWaiver {
   id: string;

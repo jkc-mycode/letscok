@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { IIssueShuttleWaiversDto, ISessionWaiver, IShuttleWaiver } from '@letscok/shared-types';
+import { IIssueShuttleWaiversDto, ISessionWaiver, IShuttleWaiver, IWaiverUsableDay } from '@letscok/shared-types';
 import { toDateString } from '../common/utils/date.util';
 import { nameTagsOf } from '../common/utils/member-stats';
 import { PrismaService } from '../prisma/prisma.service';
@@ -111,6 +111,22 @@ export class WaiversService {
     if (!attendance) throw new NotFoundException('출석 정보를 찾을 수 없습니다.');
     const { count } = await this.prisma.shuttleWaiver.updateMany({ where: { usedAttendanceId: attendanceId }, data: { usedAttendanceId: null } });
     if (count > 0) this.realtime.notifyWaiversChanged(attendance.sessionId);
+  }
+
+  // 이 면제권을 쓴 날로 고를 수 있는 출석 — 사용 기간 안에 그 사람이 나온 모임, 오래된 순
+  async usableDays(waiverId: string): Promise<IWaiverUsableDay[]> {
+    const waiver = await this.prisma.shuttleWaiver.findUnique({ where: { id: waiverId } });
+    if (!waiver) throw new NotFoundException('면제권을 찾을 수 없습니다.');
+    const attendances = await this.prisma.attendance.findMany({
+      where: { memberId: waiver.memberId, session: { date: { gte: waiver.validFrom, lte: waiver.validUntil } } },
+      include: { session: true },
+      orderBy: [{ session: { date: 'asc' } }, { session: { openedAt: 'asc' } }],
+    });
+    return attendances.map((attendance) => ({
+      attendanceId: attendance.id,
+      date: toDateString(attendance.session.date),
+      label: attendance.session.label,
+    }));
   }
 
   private async find(where: object): Promise<IShuttleWaiver[]> {

@@ -1,6 +1,6 @@
 'use client';
 
-import { IHistoryMonthlyAttendance, IShuttleWaiver, MemberRole, ShuttleWaiverKind } from '@letscok/shared-types';
+import { IHistoryMonthlyAttendance, IShuttleWaiver, IWaiverUsableDay, MemberRole, ShuttleWaiverKind } from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Sheet } from '@/components/sheet';
@@ -288,7 +288,34 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   );
   // 사용 취소 — 모임이 끝났거나 그 사람이 퇴장해서 관제판에서 되돌릴 수 없을 때 여기서 미사용으로 돌린다
   const [cancelError, setCancelError] = useState<string | null>(null);
-  useEffect(() => setCancelError(null), [view]);
+  // 뒤늦게 사용 기록 — 관제판에서 놓쳤거나 잘못 취소했을 때. 미사용 줄을 누르면 그 사람이 기간 안에 나온 날이 펼쳐지고, 날짜를 고르면 그날 쓴 것으로 기록한다
+  const [picking, setPicking] = useState<{ waiverId: string; days: IWaiverUsableDay[] | null } | null>(null);
+  useEffect(() => {
+    setCancelError(null);
+    setPicking(null);
+  }, [view]);
+  const openDays = async (waiver: IShuttleWaiver) => {
+    setCancelError(null);
+    if (picking?.waiverId === waiver.id) return setPicking(null);
+    setPicking({ waiverId: waiver.id, days: null });
+    try {
+      const days = await api<IWaiverUsableDay[]>(`/waivers/${waiver.id}/usable-days`, { admin: true });
+      setPicking((prev) => (prev?.waiverId === waiver.id ? { waiverId: waiver.id, days } : prev));
+    } catch (e) {
+      setPicking(null);
+      setCancelError(e instanceof ApiError ? e.message : '출석한 날을 불러오지 못했습니다.');
+    }
+  };
+  const markUsed = async (attendanceId: string) => {
+    setCancelError(null);
+    try {
+      const used = await api<IShuttleWaiver>(`/attendances/${attendanceId}/waiver`, { method: 'POST', admin: true });
+      setWaivers((prev) => prev?.map((w) => (w.id === used.id ? used : w)) ?? prev);
+      setPicking(null);
+    } catch (e) {
+      setCancelError(e instanceof ApiError ? e.message : '사용 기록에 실패했습니다.');
+    }
+  };
   const cancelUse = async (waiver: IShuttleWaiver) => {
     setCancelError(null);
     try {
@@ -329,7 +356,7 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
         <>
           <p className="shrink-0 text-caption text-dim">
             {waivers.length}명 중 {usedCount}명 사용 · 사용은 관제판에서 콕 확인할 때 기록해요. 잘못 기록했으면 사용 날짜를 두 번 눌러
-            취소하세요
+            취소하고, 기록을 놓쳤으면 미사용을 눌러 쓴 날을 고르세요
           </p>
           {cancelError && <p className="shrink-0 text-caption text-coral">{cancelError}</p>}
           <div className="flex flex-col gap-1.5">
@@ -337,7 +364,7 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
               const [, usedMonth, usedDay] = (waiver.usedDate ?? '').split('-').map(Number);
               const expired = !waiver.usedDate && waiver.validUntil < today;
               return (
-                <div key={waiver.id} className="flex items-center gap-2 rounded-lg bg-panel2 px-3 py-2 text-sm">
+                <div key={waiver.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-panel2 px-3 py-2 text-sm">
                   <span className="min-w-0 truncate font-medium">
                     {waiver.name}
                     {waiver.sameNameTag && <span className="ml-1 text-caption text-dim">{waiver.sameNameTag}</span>}
@@ -359,9 +386,36 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
                       idleCls="border border-line text-dim"
                     />
                   ) : (
-                    <span className={`tabular ml-auto shrink-0 text-xs whitespace-nowrap ${expired ? 'text-faint line-through' : 'text-amber'}`}>
+                    <button
+                      onClick={() => void openDays(waiver)}
+                      aria-expanded={picking?.waiverId === waiver.id}
+                      title="눌러서 쓴 날 고르기"
+                      className={`tap tabular ml-auto h-8 shrink-0 rounded-lg border border-line px-2 text-xs whitespace-nowrap ${
+                        expired ? 'text-faint line-through' : 'text-amber'
+                      }`}
+                    >
                       {expired ? '소멸' : '미사용'}
-                    </span>
+                    </button>
+                  )}
+                  {picking?.waiverId === waiver.id && (
+                    <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-line pt-2">
+                      {!picking.days && <span className="text-caption text-dim">불러오는 중...</span>}
+                      {picking.days?.length === 0 && <span className="text-caption text-faint">사용 기간에 출석한 날이 없어요</span>}
+                      {picking.days && picking.days.length > 0 && <span className="text-caption text-dim">쓴 날</span>}
+                      {picking.days?.map((day) => {
+                        const [, month, date] = day.date.split('-').map(Number);
+                        return (
+                          <button
+                            key={day.attendanceId}
+                            onClick={() => void markUsed(day.attendanceId)}
+                            className="tap tabular h-8 rounded-lg border border-gold/40 px-2 text-xs font-medium whitespace-nowrap text-gold"
+                          >
+                            {month}/{date}
+                            {day.label ? ` ${day.label}` : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               );
