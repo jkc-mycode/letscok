@@ -7,10 +7,11 @@ import { ConfirmButton } from '@/components/confirm-button';
 import { Sheet } from '@/components/sheet';
 import { ClearableInput } from '@/components/clearable-input';
 import { GenderPicker, GradePicker } from '@/components/grade-gender-picker';
+import { MemberWaivers } from '@/components/waiver-form';
 import { api, ApiError } from '@/lib/api';
 import { formatBirthInput, parseBirthDate } from '@/lib/birth-input';
 
-// 모임원 정보 수정 시트 — 이름·생년월일·가입일·급수·성별·역할, 소모임 표기, 출석 이력·삭제·복구·개인정보 삭제
+// 모임원 정보 수정 시트 — 이름·생년월일·가입일·급수·성별·역할, 소모임 표기, 콕 면제권, 출석 이력·삭제·복구·개인정보 삭제
 
 export const ROLE_LABEL: Record<MemberRole, string> = {
   LEADER: '모임장',
@@ -207,6 +208,7 @@ export function MemberEditSheet({
       )}
 
       {!deleted && <AliasEditor memberId={member.id} />}
+      {!deleted && <MemberWaivers memberId={member.id} />}
 
       {/* 위험 구역 — 삭제·익명화는 2탭 확인 (단일 패스코드 구조라 권한 대신 실수 방지로 지킨다) */}
       <div className="mt-1 flex flex-col gap-1.5 border-t border-line pt-3">

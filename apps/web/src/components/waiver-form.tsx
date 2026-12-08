@@ -1,9 +1,10 @@
 'use client';
 
-import { ISaveShuttleWaiverDto, ShuttleWaiverKind, ShuttleWaiverReason } from '@letscok/shared-types';
-import { useState } from 'react';
-import { ApiError } from '@/lib/api';
-import { dayKey, shiftMonth } from '@/lib/calendar';
+import { ISaveShuttleWaiverDto, IShuttleWaiver, ShuttleWaiverKind, ShuttleWaiverReason } from '@letscok/shared-types';
+import { useEffect, useMemo, useState } from 'react';
+import { ConfirmButton } from '@/components/confirm-button';
+import { api, ApiError } from '@/lib/api';
+import { dayKey, shiftMonth, todayKey } from '@/lib/calendar';
 
 export const KIND_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제', ONE: '1개 면제' };
 export const REASON_LABEL: Record<ShuttleWaiverReason, string> = {
@@ -121,6 +122,109 @@ export function WaiverForm({
           {blocked ?? (busy ? '저장 중...' : submitLabel)}
         </button>
       </div>
+    </div>
+  );
+}
+
+// 한 사람의 면제권 — 모임원 수정 시트에서 그 사람이 받은 면제권을 보고, 주고, 고치고, 지운다
+// 사용 기록과 사용 취소는 관제판과 랭킹의 면제권 현황에서 한다(여기서는 썼는지만 보여 준다)
+export function MemberWaivers({ memberId }: { memberId: string }) {
+  const today = useMemo(todayKey, []);
+  const [waivers, setWaivers] = useState<IShuttleWaiver[] | null>(null);
+  const [editing, setEditing] = useState<string | null>(null); // 고치는 면제권 id, 새로 주는 중이면 'new'
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<IShuttleWaiver[]>(`/members/${memberId}/waivers`, { admin: true })
+      .then(setWaivers)
+      .catch(() => setWaivers([]));
+  }, [memberId]);
+
+  const grant = async (value: ISaveShuttleWaiverDto) => {
+    const created = await api<IShuttleWaiver>('/waivers', { method: 'POST', admin: true, body: { memberId, ...value } });
+    setWaivers((prev) => [created, ...(prev ?? [])]);
+    setEditing(null);
+  };
+  const update = async (id: string, value: ISaveShuttleWaiverDto) => {
+    const saved = await api<IShuttleWaiver>(`/waivers/${id}`, { method: 'PATCH', admin: true, body: value });
+    setWaivers((prev) => prev?.map((waiver) => (waiver.id === id ? saved : waiver)) ?? prev);
+    setEditing(null);
+  };
+  const remove = async (id: string) => {
+    setError(null);
+    try {
+      await api(`/waivers/${id}`, { method: 'DELETE', admin: true });
+      setWaivers((prev) => prev?.filter((waiver) => waiver.id !== id) ?? prev);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '지우지 못했습니다.');
+    }
+  };
+  // 올해가 아닌 면제권은 연도를 앞에 붙인다 — 지난 해 것까지 한 목록에 나온다
+  const period = (waiver: IShuttleWaiver) =>
+    `${waiver.validFrom.startsWith(today.slice(0, 4)) ? '' : `${waiver.validFrom.slice(2, 4)}년 `}${waiverPeriodLabel(waiver)}`;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-caption font-bold text-dim">콕 면제권</span>
+      {waivers?.length === 0 && <p className="text-caption text-faint">받은 면제권이 없어요</p>}
+      {waivers?.map((waiver) => {
+        const [, usedMonth, usedDay] = (waiver.usedDate ?? '').split('-').map(Number);
+        const expired = !waiver.usedDate && waiver.validUntil < today;
+        return (
+          <div key={waiver.id} className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg bg-panel2 px-3 py-2 text-sm">
+            <span
+              className={`shrink-0 rounded-md px-1.5 py-0.5 text-caption font-bold whitespace-nowrap ${
+                waiver.kind === 'FULL' ? 'bg-gold/15 text-gold' : 'bg-court/10 text-court'
+              }`}
+            >
+              {KIND_LABEL[waiver.kind]}
+            </span>
+            <span className="shrink-0 text-caption whitespace-nowrap text-dim">{REASON_LABEL[waiver.reason]}</span>
+            <span className="tabular shrink-0 text-caption whitespace-nowrap text-faint">{period(waiver)}</span>
+            <span className={`tabular shrink-0 text-caption whitespace-nowrap ${waiver.usedDate ? 'text-dim' : expired ? 'text-faint line-through' : 'text-amber'}`}>
+              {waiver.usedDate ? `${usedMonth}/${usedDay} 사용` : expired ? '소멸' : '미사용'}
+            </span>
+            <span className="ml-auto flex shrink-0 gap-1.5">
+              <button
+                onClick={() => setEditing(editing === waiver.id ? null : waiver.id)}
+                aria-expanded={editing === waiver.id}
+                className="tap h-8 rounded-lg border border-line px-2 text-xs whitespace-nowrap text-dim"
+              >
+                고치기
+              </button>
+              <ConfirmButton
+                label="지우기"
+                confirmLabel={waiver.usedDate ? '사용 기록도 지움' : '한 번 더'}
+                title="두 번 누르면 지워요"
+                onConfirm={() => void remove(waiver.id)}
+                className="tap h-8 rounded-lg border px-2 text-xs whitespace-nowrap"
+                idleCls="border-line text-dim"
+                armedCls="border-coral bg-coral/15 text-coral"
+              />
+            </span>
+            {editing === waiver.id && (
+              <div className="w-full border-t border-line pt-2.5">
+                <WaiverForm
+                  initial={{ kind: waiver.kind, reason: waiver.reason, validFrom: waiver.validFrom, validUntil: waiver.validUntil }}
+                  submitLabel="저장"
+                  onSubmit={(value) => update(waiver.id, value)}
+                  onCancel={() => setEditing(null)}
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {error && <p className="text-caption text-coral">{error}</p>}
+      {editing === 'new' ? (
+        <div className="rounded-xl border border-line p-3">
+          <WaiverForm initial={defaultWaiver(today)} submitLabel="면제권 주기" onSubmit={grant} onCancel={() => setEditing(null)} />
+        </div>
+      ) : (
+        <button onClick={() => setEditing('new')} className="tap h-11 rounded-xl bg-panel2 text-body-sm font-bold text-court">
+          + 면제권 주기
+        </button>
+      )}
     </div>
   );
 }
