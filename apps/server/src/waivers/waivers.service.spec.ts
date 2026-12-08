@@ -143,6 +143,56 @@ describe('grant · update · remove', () => {
   });
 });
 
+describe('ensureBirthdayWaivers', () => {
+  const born = (name: string, birthDate: string, extra: object = {}) =>
+    prisma.member.create({ data: { name, grade: 'C', gender: 'MALE', birthDate: new Date(birthDate), ...extra } });
+  const birthdays = async () =>
+    (await prisma.shuttleWaiver.findMany({ where: { reason: 'BIRTHDAY' }, include: { member: true }, orderBy: { validFrom: 'asc' } })).map(
+      (w) => [w.member.name, w.kind, w.validFrom.toISOString().slice(0, 10), w.validUntil.toISOString().slice(0, 10)],
+    );
+
+  it('그달이 생일인 모임원에게만 그달 한 달짜리 하루 면제를 주고, 다시 불러도 늘지 않는다', async () => {
+    await born('가람', '1990-02-10');
+    await born('나래', '1995-03-01'); // 다른 달
+    await born('다온', '1992-02-20', { isGuest: true });
+    await born('라온', '1991-02-05', { deletedAt: new Date() });
+    await seedMember('마루'); // 생년월일 없음
+
+    await service.ensureBirthdayWaivers(new Date('2027-02-15'));
+    await service.ensureBirthdayWaivers(new Date('2027-02-16'));
+
+    expect(await birthdays()).toEqual([['가람', 'FULL', '2027-02-01', '2027-02-28']]);
+  });
+
+  it('운영진이 지운 생일 면제권은 그달에 되살리지 않는다', async () => {
+    const kept = await born('가람', '1990-02-10');
+    const removed = await born('나래', '1995-02-11');
+    await service.ensureBirthdayWaivers(new Date('2027-02-01'));
+    const [target] = await service.listOfMember(removed.id);
+    await service.remove(target.id);
+
+    await service.ensureBirthdayWaivers(new Date('2027-02-02'));
+
+    expect((await birthdays()).map(([name]) => name)).toEqual([kept.name]);
+  });
+
+  it('달이 바뀌면 지난달 생일 면제권 중 안 쓴 것을 지우고, 쓴 것은 남긴다', async () => {
+    const unused = await born('가람', '1990-01-10');
+    const used = await born('나래', '1995-01-20');
+    await born('다온', '1992-02-03');
+    await service.ensureBirthdayWaivers(new Date('2027-01-05'));
+    await service.use((await seedAttendance(used.id, '2027-01-12')).id);
+
+    await service.ensureBirthdayWaivers(new Date('2027-02-01'));
+
+    expect(await birthdays()).toEqual([
+      ['나래', 'FULL', '2027-01-01', '2027-01-31'],
+      ['다온', 'FULL', '2027-02-01', '2027-02-28'],
+    ]);
+    expect(await prisma.shuttleWaiver.count({ where: { memberId: unused.id } })).toBe(0);
+  });
+});
+
 describe('forSession', () => {
   it('오늘 쓸 수 있는 면제권과 오늘 쓴 면제권만 주고, 기간 밖이거나 다른 날 쓴 것은 뺀다', async () => {
     const [usable, usedToday, usedBefore, expired, none] = await Promise.all(['가', '나', '다', '라', '마'].map(seedMember));
