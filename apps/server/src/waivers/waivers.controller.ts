@@ -1,7 +1,7 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { IApiResponse, ISessionWaiver, IShuttleWaiver, IWaiverUsableDay } from '@letscok/shared-types';
 import { AdminGuard } from '../common/guards/admin.guard';
-import { IssueWaiversDto } from './dto/issue-waivers.dto';
+import { GrantWaiverDto, IssueWaiversDto, SaveWaiverDto } from './dto/issue-waivers.dto';
 import { WaiversService } from './waivers.service';
 
 // 콕 면제권 — 누가 받았고 썼는지는 운영진만 본다
@@ -10,7 +10,7 @@ import { WaiversService } from './waivers.service';
 export class WaiversController {
   constructor(private readonly waiversService: WaiversService) {}
 
-  // 사용 기간이 그 달에 시작하는 면제권 목록. month 는 2026-12 형식
+  // 사용 기간이 그 달에 걸치는 면제권 목록. month 는 2026-12 형식
   @Get('waivers')
   async list(@Query('month') month?: string): Promise<IApiResponse<IShuttleWaiver[]>> {
     const [, year, monthNo] = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month ?? '') ?? [];
@@ -21,6 +21,29 @@ export class WaiversController {
   @Post('waivers/issue')
   async issue(@Body() dto: IssueWaiversDto): Promise<IApiResponse<IShuttleWaiver[]>> {
     return { success: true, data: await this.waiversService.issue(dto) };
+  }
+
+  // 한 장 직접 주기(대회 상품 등)와 고치기·지우기
+  @Post('waivers')
+  async grant(@Body() dto: GrantWaiverDto): Promise<IApiResponse<IShuttleWaiver>> {
+    return { success: true, data: await this.waiversService.grant(dto) };
+  }
+
+  @Patch('waivers/:id')
+  async update(@Param('id') id: string, @Body() dto: SaveWaiverDto): Promise<IApiResponse<IShuttleWaiver>> {
+    return { success: true, data: await this.waiversService.update(id, dto) };
+  }
+
+  @Delete('waivers/:id')
+  async remove(@Param('id') id: string): Promise<IApiResponse<null>> {
+    await this.waiversService.remove(id);
+    return { success: true, data: null };
+  }
+
+  // 모임원 상세 — 그 사람이 받은 면제권 전부
+  @Get('members/:memberId/waivers')
+  async listOfMember(@Param('memberId') memberId: string): Promise<IApiResponse<IShuttleWaiver[]>> {
+    return { success: true, data: await this.waiversService.listOfMember(memberId) };
   }
 
   // 현황 팝업에서 뒤늦게 사용을 기록할 때 고를 날짜들

@@ -1,4 +1,10 @@
-import { IIssueShuttleWaiversDto, ShuttleWaiverKind } from '@letscok/shared-types';
+import {
+  IGrantShuttleWaiverDto,
+  IIssueShuttleWaiversDto,
+  ISaveShuttleWaiverDto,
+  ShuttleWaiverKind,
+  ShuttleWaiverReason,
+} from '@letscok/shared-types';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsEnum, IsString, Matches, ValidateNested } from 'class-validator';
 
@@ -25,4 +31,24 @@ export class IssueWaiversDto implements IIssueShuttleWaiversDto {
   @ValidateNested({ each: true })
   @Type(() => WaiverGrantDto)
   grants: WaiverGrantDto[];
+}
+
+// 면제권 한 장을 직접 주거나 고칠 때의 내용
+export class SaveWaiverDto implements ISaveShuttleWaiverDto {
+  @IsEnum(ShuttleWaiverKind, { message: '면제권 종류를 확인해주세요.' })
+  kind: ShuttleWaiverKind;
+
+  @IsEnum(ShuttleWaiverReason, { message: '면제권을 주는 이유를 확인해주세요.' })
+  reason: ShuttleWaiverReason;
+
+  @Matches(DAY, { message: '날짜는 2026-12-01 형식으로 보내주세요.' })
+  validFrom: string;
+
+  @Matches(DAY, { message: '날짜는 2026-12-01 형식으로 보내주세요.' })
+  validUntil: string;
+}
+
+export class GrantWaiverDto extends SaveWaiverDto implements IGrantShuttleWaiverDto {
+  @IsString()
+  memberId: string;
 }

@@ -566,6 +566,18 @@ export interface IIssueShuttleWaiversDto {
   grants: { memberId: string; kind: ShuttleWaiverKind }[];
 }
 
+// 면제권 한 장의 내용 — 운영진이 직접 주거나 고칠 때
+export interface ISaveShuttleWaiverDto {
+  kind: ShuttleWaiverKind;
+  reason: ShuttleWaiverReason;
+  validFrom: string;
+  validUntil: string;
+}
+
+export interface IGrantShuttleWaiverDto extends ISaveShuttleWaiverDto {
+  memberId: string;
+}
+
 // ===== 실시간 세션 스냅샷 (GET /sessions/current, 재연결 시 재조회) =====
 
 export interface ISessionSnapshot {

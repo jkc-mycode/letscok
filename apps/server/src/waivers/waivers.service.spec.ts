@@ -93,6 +93,56 @@ describe('issue', () => {
   });
 });
 
+describe('grant · update · remove', () => {
+  const PRIZE = { kind: 'FULL', reason: 'TOURNAMENT', validFrom: '2026-12-20', validUntil: '2027-01-31' } as const;
+
+  it('이유와 기간을 골라 한 장을 주면 걸친 달마다 목록에 나오고, 그 사람 목록에는 최근 것부터 나온다', async () => {
+    const member = await seedMember('가람');
+    await service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }] });
+
+    const granted = await service.grant({ memberId: member.id, ...PRIZE });
+
+    expect(granted).toMatchObject({ name: '가람', ...PRIZE, usedDate: null });
+    expect((await service.list(2027, 1)).map((w) => w.id)).toEqual([granted.id]);
+    expect((await service.list(2026, 12)).map((w) => w.reason)).toEqual(['ATTENDANCE', 'TOURNAMENT']);
+    expect((await service.listOfMember(member.id)).map((w) => w.reason)).toEqual(['TOURNAMENT', 'ATTENDANCE']);
+  });
+
+  it('같은 이유와 시작일로 두 장은 거절하고, 없는 모임원과 뒤집힌 기간도 거절한다', async () => {
+    const member = await seedMember('가람');
+    await service.grant({ memberId: member.id, ...PRIZE });
+
+    await expect(service.grant({ memberId: member.id, ...PRIZE, kind: 'ONE' })).rejects.toThrow(ConflictException);
+    await expect(service.grant({ memberId: 'none', ...PRIZE })).rejects.toThrow(NotFoundException);
+    await expect(service.grant({ memberId: member.id, ...PRIZE, validUntil: '2026-12-01' })).rejects.toThrow('첫날이 끝날보다');
+    expect((await service.grant({ memberId: member.id, ...PRIZE, reason: 'ETC' })).reason).toBe('ETC');
+  });
+
+  it('종류와 기간을 고칠 수 있지만, 이미 쓴 날이 새 기간 밖이 되면 거절한다', async () => {
+    const member = await seedMember('가람');
+    const waiver = await service.grant({ memberId: member.id, ...PRIZE });
+    await service.use((await seedAttendance(member.id, '2026-12-25')).id);
+
+    expect(await service.update(waiver.id, { ...PRIZE, kind: 'ONE', validUntil: '2026-12-31' })).toMatchObject({
+      kind: 'ONE',
+      validUntil: '2026-12-31',
+      usedDate: '2026-12-25',
+    });
+    await expect(service.update(waiver.id, { ...PRIZE, validFrom: '2026-12-26' })).rejects.toThrow('이미 쓴 날(2026-12-25)');
+    await expect(service.update('none', PRIZE)).rejects.toThrow(NotFoundException);
+  });
+
+  it('지우면 목록에서 사라지고, 없는 면제권은 거절한다', async () => {
+    const member = await seedMember('가람');
+    const waiver = await service.grant({ memberId: member.id, ...PRIZE });
+
+    await service.remove(waiver.id);
+
+    expect(await service.listOfMember(member.id)).toEqual([]);
+    await expect(service.remove(waiver.id)).rejects.toThrow(NotFoundException);
+  });
+});
+
 describe('forSession', () => {
   it('오늘 쓸 수 있는 면제권과 오늘 쓴 면제권만 주고, 기간 밖이거나 다른 날 쓴 것은 뺀다', async () => {
     const [usable, usedToday, usedBefore, expired, none] = await Promise.all(['가', '나', '다', '라', '마'].map(seedMember));
