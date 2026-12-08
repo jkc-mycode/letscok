@@ -64,15 +64,15 @@ export class WaiversController {
     return { success: true, data: await this.waiversService.forSession(sessionId) };
   }
 
-  // 관제판 콕 확인 자리에서 — 그 사람이 지금 쓸 수 있는 면제권을 그날 출석에 쓴다
+  // 관제판 콕 확인 자리에서 — 고른 면제권(waiverId)을 그날 출석에 쓴다. 여러 장이면 한 장씩 부른다
   @Post('attendances/:id/waiver')
-  async use(@Param('id') id: string): Promise<IApiResponse<IShuttleWaiver>> {
-    return { success: true, data: await this.waiversService.use(id) };
+  async use(@Param('id') id: string, @Query('waiverId') waiverId?: string): Promise<IApiResponse<IShuttleWaiver>> {
+    return { success: true, data: await this.waiversService.use(id, waiverId || undefined) };
   }
 
   @Delete('attendances/:id/waiver')
-  async cancelUse(@Param('id') id: string): Promise<IApiResponse<null>> {
-    await this.waiversService.cancelUse(id);
+  async cancelUse(@Param('id') id: string, @Query('waiverId') waiverId?: string): Promise<IApiResponse<null>> {
+    await this.waiversService.cancelUse(id, waiverId || undefined);
     return { success: true, data: null };
   }
 }

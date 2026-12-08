@@ -553,9 +553,12 @@ export interface IShuttleWaiver {
 }
 
 // 관제판용 — 이 모임에 출석한 사람 중 오늘 쓸 수 있는(또는 오늘 쓴) 면제권. 현황(스냅샷)은 누구나 받으므로 따로 운영진만 읽는다
+// 한 사람이 여러 장을 가지면 장마다 한 줄씩 온다
 export interface ISessionWaiver {
   attendanceId: string;
+  waiverId?: string; // 여러 장 중 어느 것인지 — 서버가 옛 버전이면 없다(그때는 서버가 고른 한 장)
   kind: ShuttleWaiverKind;
+  reason?: ShuttleWaiverReason;
   used: boolean; // 이 출석에 썼나
 }
 

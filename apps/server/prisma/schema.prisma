@@ -226,7 +226,7 @@ model Attendance {
   session     Session      @relation(fields: [sessionId], references: [id])
   member      Member       @relation(fields: [memberId], references: [id])
   gamePlayers GamePlayer[]
-  usedWaiver  ShuttleWaiver?
+  usedWaivers ShuttleWaiver[]
 
   @@unique([sessionId, memberId]) // 하루 1인 1출석 — 재입장은 새 행이 아니라 이 행을 CHECKED_IN으로 되돌림
   @@index([sessionId, status]) // 보드 3구역 조회(상태별 필터)가 가장 빈번한 쿼리
@@ -243,7 +243,7 @@ model ShuttleWaiver {
   reason           ShuttleWaiverReason @default(ATTENDANCE)
   validFrom        DateTime          @db.Date // 사용 기간 첫날
   validUntil       DateTime          @db.Date // 사용 기간 끝날(그날 포함) — 지나면 소멸
-  usedAttendanceId String?           @unique // 쓴 날의 출석 — 한 출석에 면제권은 한 장
+  usedAttendanceId String? // 쓴 날의 출석 — 한 출석에 여러 장을 쓸 수 있다(생일 면제와 대회 상품을 같은 날)
   createdAt        DateTime          @default(now())
 
   member         Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
@@ -251,6 +251,7 @@ model ShuttleWaiver {
 
   @@unique([memberId, reason, validFrom]) // 같은 이유와 기간으로 다시 발급하면 새로 만들지 않고 종류만 고친다
   @@index([validFrom, validUntil]) // 오늘 쓸 수 있는 면제권 찾기(관제판)
+  @@index([usedAttendanceId]) // 그 출석에 쓴 면제권 찾기(사용 취소·관제판)
   @@map("shuttle_waivers")
 }
 

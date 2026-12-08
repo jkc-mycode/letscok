@@ -409,7 +409,8 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   const markUsed = async (attendanceId: string) => {
     setCancelError(null);
     try {
-      const used = await api<IShuttleWaiver>(`/attendances/${attendanceId}/waiver`, { method: 'POST', admin: true });
+      // 누른 줄의 면제권으로 기록한다 — 번호를 안 보내면 서버가 먼저 끝나는 다른 장을 고를 수 있다
+      const used = await api<IShuttleWaiver>(`/attendances/${attendanceId}/waiver?waiverId=${picking?.waiverId ?? ''}`, { method: 'POST', admin: true });
       setWaivers((prev) => prev?.map((w) => (w.id === used.id ? used : w)) ?? prev);
       setPicking(null);
     } catch (e) {
@@ -419,7 +420,7 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   const cancelUse = async (waiver: IShuttleWaiver) => {
     setCancelError(null);
     try {
-      await api(`/attendances/${waiver.usedAttendanceId}/waiver`, { method: 'DELETE', admin: true });
+      await api(`/attendances/${waiver.usedAttendanceId}/waiver?waiverId=${waiver.id}`, { method: 'DELETE', admin: true });
       setWaivers((prev) => prev?.map((w) => (w.id === waiver.id ? { ...w, usedDate: null, usedAttendanceId: null } : w)) ?? prev);
     } catch (e) {
       setCancelError(e instanceof ApiError ? e.message : '사용 취소에 실패했습니다.');

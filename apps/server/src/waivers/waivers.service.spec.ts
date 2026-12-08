@@ -228,10 +228,45 @@ describe('forSession', () => {
 
     const result = await service.forSession(session.id);
 
-    expect(result.sort((x, y) => x.kind.localeCompare(y.kind))).toEqual([
-      { attendanceId: a.id, kind: 'FULL', used: false },
-      { attendanceId: b.id, kind: 'ONE', used: true },
+    expect(result.sort((x, y) => x.kind.localeCompare(y.kind))).toMatchObject([
+      { attendanceId: a.id, kind: 'FULL', reason: 'ATTENDANCE', used: false },
+      { attendanceId: b.id, kind: 'ONE', reason: 'ATTENDANCE', used: true },
     ]);
+    expect(result).toHaveLength(2);
+  });
+
+  it('한 사람이 여러 장을 가지면 장마다 주고, 골라서 같은 날 여러 장을 쓰거나 한 장만 취소할 수 있다', async () => {
+    const member = await seedMember('가람');
+    const [monthly] = await service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }] });
+    const prize = await service.grant({ memberId: member.id, kind: 'FULL', reason: 'TOURNAMENT', validFrom: '2026-12-01', validUntil: '2027-01-31' });
+    const attendance = await seedAttendance(member.id, '2026-12-10');
+    const state = async () => (await service.forSession(attendance.sessionId)).map((w) => [w.waiverId, w.used]);
+
+    expect(await state()).toEqual([[monthly.id, false], [prize.id, false]]);
+
+    expect(await service.use(attendance.id, prize.id)).toMatchObject({ id: prize.id, usedDate: '2026-12-10' });
+    expect(await state()).toEqual([[monthly.id, false], [prize.id, true]]);
+    expect(await service.use(attendance.id, monthly.id)).toMatchObject({ id: monthly.id, usedDate: '2026-12-10' });
+    expect(await service.use(attendance.id, monthly.id)).toMatchObject({ id: monthly.id }); // 더블탭
+    expect(await state()).toEqual([[monthly.id, true], [prize.id, true]]);
+
+    await service.cancelUse(attendance.id, prize.id);
+    expect(await state()).toEqual([[monthly.id, true], [prize.id, false]]);
+    await service.cancelUse(attendance.id);
+    expect(await state()).toEqual([[monthly.id, false], [prize.id, false]]);
+  });
+
+  it('남의 면제권이나 다른 날 이미 쓴 면제권은 골라도 쓸 수 없다', async () => {
+    const member = await seedMember('가람');
+    const other = await seedMember('나래');
+    await service.issue({ ...DECEMBER, grants: [member, other].map((m) => ({ memberId: m.id, kind: 'ONE' as const })) });
+    const [mine] = await service.listOfMember(member.id);
+    const [theirs] = await service.listOfMember(other.id);
+    await service.use((await seedAttendance(member.id, '2026-12-03')).id, mine.id);
+    const today = await seedAttendance(member.id, '2026-12-10');
+
+    await expect(service.use(today.id, theirs.id)).rejects.toThrow(ConflictException);
+    await expect(service.use(today.id, mine.id)).rejects.toThrow(ConflictException);
   });
 });
 

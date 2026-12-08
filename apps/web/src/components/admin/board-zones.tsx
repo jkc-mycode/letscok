@@ -192,8 +192,8 @@ export function RosterZone({
 }: {
   roster: IAttendance[]; // 비어 있는 사람 → 조합에 든 사람 → 게임 중 → 휴식 (보드가 정렬해서 넘긴다)
   pendingShuttle: IAttendance[]; // 콕 확인 대기
-  waivers: Map<string, ISessionWaiver>; // 출석 id → 오늘 쓸 수 있는 콕 면제권
-  onWaiver: (attendanceId: string, use: boolean) => void;
+  waivers: Map<string, ISessionWaiver[]>; // 출석 id → 오늘 쓸 수 있는(또는 오늘 쓴) 콕 면제권들
+  onWaiver: (waiver: ISessionWaiver, use: boolean) => void;
   leftCount: number;
   selected: Set<string>; // 조합 만들기로 고른 출석 id
   rosterSort: RosterSort;
@@ -277,7 +277,7 @@ export function RosterZone({
               <ShuttleRow
                 key={attendance.id}
                 attendance={attendance}
-                waiver={waivers.get(attendance.id)}
+                waivers={waivers.get(attendance.id)}
                 run={run}
                 onConfirm={onConfirmShuttle}
                 onWaiver={onWaiver}

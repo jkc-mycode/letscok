@@ -362,25 +362,34 @@ function BoardBody({
     addRecommended,
   } = useOptimisticBoard({ snapshot, run, runParallel, showToast, hideToast });
   // 콕 면제권 — 현황에는 없는 운영진 전용 정보라 따로 읽는다. 출석한 사람이 바뀌거나 다른 기기가 사용 처리하면 다시 읽는다
-  const [waivers, setWaivers] = useState<Map<string, ISessionWaiver>>(() => new Map());
+  const [waivers, setWaivers] = useState<Map<string, ISessionWaiver[]>>(() => new Map());
   const [waiversTick, setWaiversTick] = useState(0);
   const attendeeKey = useMemo(() => attendances.map((a) => a.id).sort().join(), [attendances]);
   useEffect(() => {
     let alive = true;
     api<ISessionWaiver[]>(`/sessions/${session.id}/waivers`, { admin: true })
-      .then((list) => alive && setWaivers(new Map(list.map((waiver) => [waiver.attendanceId, waiver]))))
+      .then((list) => {
+        if (!alive) return;
+        // 한 사람이 여러 장을 가질 수 있어 출석별로 묶는다
+        const byAttendance = new Map<string, ISessionWaiver[]>();
+        for (const waiver of list) byAttendance.set(waiver.attendanceId, [...(byAttendance.get(waiver.attendanceId) ?? []), waiver]);
+        setWaivers(byAttendance);
+      })
       .catch(() => undefined); // 못 읽어도 보드는 그대로 — 면제권 버튼만 안 보인다
     return () => {
       alive = false;
     };
   }, [session.id, attendeeKey, waiversVersion, waiversTick]);
   // 누르자마자 버튼을 바꾸고 서버로 보낸다 — 끝나면 서버 값으로 다시 맞춘다(실패하면 되돌아간다)
-  const setWaiverUsed = (attendanceId: string, use: boolean) => {
+  // 어느 면제권인지(waiverId)를 함께 보낸다 — 서버가 옛 버전이라 번호가 없으면 서버가 고른 한 장으로 처리된다
+  const setWaiverUsed = (target: ISessionWaiver, use: boolean) => {
+    const { attendanceId, waiverId } = target;
     setWaivers((prev) => {
-      const waiver = prev.get(attendanceId);
-      return waiver ? new Map(prev).set(attendanceId, { ...waiver, used: use }) : prev;
+      const list = prev.get(attendanceId);
+      return list ? new Map(prev).set(attendanceId, list.map((waiver) => (waiver.waiverId === waiverId ? { ...waiver, used: use } : waiver))) : prev;
     });
-    void runParallel(() => api(`/attendances/${attendanceId}/waiver`, { method: use ? 'POST' : 'DELETE', admin: true })).then(() =>
+    const query = waiverId ? `?waiverId=${waiverId}` : '';
+    void runParallel(() => api(`/attendances/${attendanceId}/waiver${query}`, { method: use ? 'POST' : 'DELETE', admin: true })).then(() =>
       setWaiversTick((tick) => tick + 1),
     );
   };
@@ -846,7 +855,7 @@ function BoardBody({
         {actionTarget && (
           <WaitingActionSheet
             attendance={actionTarget}
-            waiver={waivers.get(actionTarget.id)}
+            waivers={waivers.get(actionTarget.id)}
             onWaiver={setWaiverUsed}
             onChange={(change) => changeAttendance(actionTarget.id, change)}
             onClose={() => setActionId(null)}

@@ -1,12 +1,14 @@
 'use client';
 
 import { IAttendance, IMember, ISessionWaiver, ShuttleWaiverKind } from '@letscok/shared-types';
+import { useState } from 'react';
 import { usePersonDrag } from '@/components/board-dnd';
 import { PersonName } from '@/components/badges';
 import { MotionCard } from '@/components/motion-card';
 import { api } from '@/lib/api';
 import { WaitingMinutesText } from '@/components/admin/board-ui';
 import { ConfirmButton } from '@/components/confirm-button';
+import { REASON_LABEL } from '@/components/waiver-form';
 
 // 대기 명단 줄 — 콕 확인 대기 줄과 명단 줄, 명단·교체·빈칸 채우기가 같이 쓰는 사람 줄 내용
 
@@ -53,49 +55,82 @@ export function placeChip(attendance: IAttendance, placeLabel?: string): { text:
   return { text: placeLabel ?? (attendance.status === 'PLAYING' ? '게임 중' : '대기 조합'), tone: attendance.status };
 }
 
+// 면제권 한 장의 사용 버튼 — 안 쓴 것은 한 번에 기록하고, 쓴 것은 두 번 눌러야 취소된다
+function WaiverToggle({
+  waiver,
+  onWaiver,
+  usedLabel,
+  idleLabel,
+}: {
+  waiver: ISessionWaiver;
+  onWaiver: (waiver: ISessionWaiver, use: boolean) => void;
+  usedLabel: string;
+  idleLabel: string;
+}) {
+  return waiver.used ? (
+    <ConfirmButton
+      label={usedLabel}
+      confirmLabel="사용 취소"
+      title="콕 면제권을 썼어요 — 두 번 누르면 취소"
+      onConfirm={() => onWaiver(waiver, false)}
+      className="tap h-8 min-w-0 shrink truncate rounded-lg px-2 text-caption font-bold"
+      idleCls="bg-gold text-bg"
+    />
+  ) : (
+    <button
+      onClick={() => onWaiver(waiver, true)}
+      title="콕 면제권이 있어요 — 누르면 오늘 쓴 것으로 기록"
+      className="tap h-8 min-w-0 shrink truncate rounded-lg border border-gold/60 px-2 text-caption font-bold text-gold"
+    >
+      {idleLabel}
+    </button>
+  );
+}
+
 // 콕 확인 대기 행 — [콕 확인] 버튼만 누른다 (행 전체를 버튼으로 두면 스크롤하다 스친 행이 확인돼 버린다)
 // 확인 전에는 게임 배정이 막히므로 선택 체크박스는 없다
 // 콕 면제권 이름 — 관제판 줄과 [⋯] 시트가 같이 쓴다
 export const WAIVER_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제권', ONE: '1개 면제권' };
+// 여러 장일 때 구분하는 이름 — "생일 하루 면제권". 서버가 옛 버전이라 이유가 없으면 종류만
+export const waiverName = (waiver: ISessionWaiver) => `${waiver.reason ? `${REASON_LABEL[waiver.reason]} ` : ''}${WAIVER_LABEL[waiver.kind]}`;
 
 export function ShuttleRow({
   attendance,
-  waiver,
+  waivers = [],
   run,
   onConfirm,
   onWaiver,
 }: {
   attendance: IAttendance;
-  waiver?: ISessionWaiver; // 오늘 쓸 수 있는(또는 오늘 쓴) 콕 면제권
-  onWaiver: (attendanceId: string, use: boolean) => void;
+  waivers?: ISessionWaiver[]; // 오늘 쓸 수 있는(또는 오늘 쓴) 콕 면제권 — 여러 장일 수 있다
+  onWaiver: (waiver: ISessionWaiver, use: boolean) => void;
   run: (a: () => Promise<unknown>, lockKey?: string) => Promise<void>;
   onConfirm: (attendanceId: string) => void; // 누르자마자 명단으로(잠금 없이 — 연달아 눌러도 모두 처리)
 }) {
   const member = attendance.member;
+  // 여러 장이면 줄 아래에 펼쳐서 고른다 — 한 줄에는 버튼 하나만 들어간다
+  const [picking, setPicking] = useState(false);
   if (!member) return null;
+  const [waiver] = waivers;
+  const several = waivers.length > 1;
+  const usedCount = waivers.filter((w) => w.used).length;
   return (
-    <MotionCard className="flex min-h-11 items-center gap-2 rounded-[10px] bg-amber/10 py-1.5 pr-1.5 pl-2.5 text-body-sm transition-colors">
+    <MotionCard className="flex min-h-11 flex-wrap items-center gap-2 rounded-[10px] bg-amber/10 py-1.5 pr-1.5 pl-2.5 text-body-sm transition-colors">
       <PersonName person={member} nameClassName="shrink-0 whitespace-nowrap font-medium" crown guest="auto" />
       {/* 콕 면제권 — 쓴다고 하면 눌러서 기록하고 콕 확인을 누른다. 쓴 것을 되돌릴 때는 두 번 */}
-      {waiver &&
-        (waiver.used ? (
-          <ConfirmButton
-            label="면제권 사용 ✓"
-            confirmLabel="사용 취소"
-            title="콕 면제권을 썼어요 — 두 번 누르면 취소"
-            onConfirm={() => onWaiver(attendance.id, false)}
-            className="tap h-8 min-w-0 shrink truncate rounded-lg px-2 text-caption font-bold"
-            idleCls="bg-gold text-bg"
-          />
-        ) : (
-          <button
-            onClick={() => onWaiver(attendance.id, true)}
-            title="콕 면제권이 있어요 — 누르면 오늘 쓴 것으로 기록"
-            className="tap h-8 min-w-0 shrink truncate rounded-lg border border-gold/60 px-2 text-caption font-bold text-gold"
-          >
-            {WAIVER_LABEL[waiver.kind]}
-          </button>
-        ))}
+      {several && (
+        <button
+          onClick={() => setPicking((open) => !open)}
+          aria-expanded={picking}
+          title="콕 면제권이 여러 장 있어요 — 눌러서 쓸 것을 고르세요"
+          className={`tap h-8 min-w-0 shrink truncate rounded-lg px-2 text-caption font-bold ${
+            usedCount > 0 ? 'bg-gold text-bg' : 'border border-gold/60 text-gold'
+          }`}
+        >
+          {usedCount > 0 ? `면제권 ${usedCount}장 사용 ✓` : `면제권 ${waivers.length}장`}
+        </button>
+      )}
+      {!several && waiver && <WaiverToggle waiver={waiver} onWaiver={onWaiver} usedLabel="면제권 사용 ✓" idleLabel={WAIVER_LABEL[waiver.kind]} />}
       {/* 사전 체크인 취소 — 개인 사정·노쇼 등으로 못 오게 된 사람을 출석 기록 없이 제거 (퇴장과 다름) */}
       {/* 출석 취소(노쇼) 2탭 확인 — 콕 확인 바로 옆이라 오탭 한 번에 지워지면 안 된다 */}
       <ConfirmButton
@@ -111,6 +146,13 @@ export function ShuttleRow({
       >
         콕 확인
       </button>
+    {several && picking && (
+        <div className="flex w-full flex-wrap gap-1.5 border-t border-amber/20 pt-1.5">
+          {waivers.map((each, index) => (
+            <WaiverToggle key={each.waiverId ?? index} waiver={each} onWaiver={onWaiver} usedLabel={`${waiverName(each)} ✓`} idleLabel={waiverName(each)} />
+          ))}
+        </div>
+      )}
     </MotionCard>
   );
 }
