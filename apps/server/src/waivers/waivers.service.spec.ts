@@ -60,6 +60,27 @@ describe('issue', () => {
     ]);
   });
 
+  it('다시 발급해도 다른 이유로 받은 면제권은 기간이 같아도 그대로 둔다', async () => {
+    const member = await seedMember('가람');
+    const other = await seedMember('나래');
+    const day = new Date(DECEMBER.validFrom);
+    await prisma.shuttleWaiver.createMany({
+      data: [
+        { memberId: member.id, kind: 'FULL', reason: 'BIRTHDAY', validFrom: day, validUntil: new Date(DECEMBER.validUntil) },
+        { memberId: other.id, kind: 'ONE', reason: 'TOURNAMENT', validFrom: day, validUntil: new Date(DECEMBER.validUntil) },
+      ],
+    });
+
+    const issued = await service.issue({ ...DECEMBER, grants: [{ memberId: member.id, kind: 'ONE' }] });
+
+    expect(issued.map((w) => [w.name, w.kind, w.reason])).toEqual([['가람', 'ONE', 'ATTENDANCE']]);
+    expect((await service.list(2026, 12)).map((w) => [w.name, w.reason]).sort()).toEqual([
+      ['가람', 'ATTENDANCE'],
+      ['가람', 'BIRTHDAY'],
+      ['나래', 'TOURNAMENT'],
+    ]);
+  });
+
   it('삭제된 모임원이나 같은 사람 두 번은 거절한다', async () => {
     const member = await seedMember('가람');
     const gone = await seedMember('나래');

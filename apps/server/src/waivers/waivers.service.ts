@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { IIssueShuttleWaiversDto, ISessionWaiver, IShuttleWaiver, IWaiverUsableDay } from '@letscok/shared-types';
+import { IIssueShuttleWaiversDto, ISessionWaiver, IShuttleWaiver, IWaiverUsableDay, ShuttleWaiverReason } from '@letscok/shared-types';
 import { toDateString } from '../common/utils/date.util';
 import { nameTagsOf } from '../common/utils/member-stats';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,7 +27,8 @@ export class WaiversService {
     return this.find({ validFrom: { gte: new Date(Date.UTC(year, month - 1, 1)), lte: new Date(Date.UTC(year, month, 0)) } });
   }
 
-  // 발급 — 같은 기간으로 다시 보내면 명단을 이번 것으로 맞춘다(공지 명단을 고쳐 다시 누르는 경우)
+  // 이달의 출석 발급 — 같은 기간으로 다시 보내면 명단을 이번 것으로 맞춘다(공지 명단을 고쳐 다시 누르는 경우)
+  // 대회·생일처럼 다른 이유로 받은 면제권은 기간이 같아도 건드리지 않는다
   // 이미 쓴 면제권은 명단에서 빠져도 지우지 않고 종류도 바꾸지 않는다 — 쓴 기록이 사라지면 안 된다
   async issue(dto: IIssueShuttleWaiversDto): Promise<IShuttleWaiver[]> {
     const validFrom = parseDay(dto.validFrom);
@@ -38,12 +39,13 @@ export class WaiversService {
     const found = await this.prisma.member.count({ where: { id: { in: memberIds }, deletedAt: null } });
     if (found !== memberIds.length) throw new NotFoundException('명단에 없는 모임원이 있습니다.');
 
+    const scope = { reason: ShuttleWaiverReason.ATTENDANCE, validFrom };
     await this.prisma.$transaction(async (tx) => {
-      await tx.shuttleWaiver.deleteMany({ where: { validFrom, usedAttendanceId: null, memberId: { notIn: memberIds } } });
-      const existing = await tx.shuttleWaiver.findMany({ where: { validFrom, memberId: { in: memberIds } } });
+      await tx.shuttleWaiver.deleteMany({ where: { ...scope, usedAttendanceId: null, memberId: { notIn: memberIds } } });
+      const existing = await tx.shuttleWaiver.findMany({ where: { ...scope, memberId: { in: memberIds } } });
       const byMember = new Map(existing.map((waiver) => [waiver.memberId, waiver]));
       await tx.shuttleWaiver.createMany({
-        data: dto.grants.filter((grant) => !byMember.has(grant.memberId)).map((grant) => ({ ...grant, validFrom, validUntil })),
+        data: dto.grants.filter((grant) => !byMember.has(grant.memberId)).map((grant) => ({ ...grant, ...scope, validUntil })),
       });
       for (const grant of dto.grants) {
         const waiver = byMember.get(grant.memberId);
@@ -52,7 +54,7 @@ export class WaiversService {
         }
       }
     });
-    return this.find({ validFrom });
+    return this.find(scope);
   }
 
   // 관제판용 — 이 모임 출석자 중 오늘 쓸 수 있는 면제권과 오늘 쓴 면제권. 없는 사람은 결과에 없다
@@ -145,6 +147,7 @@ export class WaiversService {
       name: waiver.member.name,
       sameNameTag: tags.get(waiver.memberId) ?? null,
       kind: waiver.kind,
+      reason: waiver.reason,
       validFrom: toDateString(waiver.validFrom),
       validUntil: toDateString(waiver.validUntil),
       usedDate: waiver.usedAttendance ? toDateString(waiver.usedAttendance.session.date) : null,

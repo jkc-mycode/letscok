@@ -34,6 +34,15 @@ export const ShuttleWaiverKind = {
 } as const;
 export type ShuttleWaiverKind = (typeof ShuttleWaiverKind)[keyof typeof ShuttleWaiverKind];
 
+// 면제권을 받은 이유 — 이유가 다르면 같은 기간에 여러 장을 가질 수 있다
+export const ShuttleWaiverReason = {
+  ATTENDANCE: 'ATTENDANCE', // 이달의 출석 공지(MVP·다회 출석자)
+  TOURNAMENT: 'TOURNAMENT', // 자체 대회 상품
+  BIRTHDAY: 'BIRTHDAY', // 생일
+  ETC: 'ETC', // 그 밖에 운영진이 직접 준 것
+} as const;
+export type ShuttleWaiverReason = (typeof ShuttleWaiverReason)[keyof typeof ShuttleWaiverReason];
+
 export const SessionStatus = {
   OPEN: 'OPEN',
   CLOSED: 'CLOSED',
@@ -529,13 +538,14 @@ export interface IWaiverUsableDay {
   label: string | null; // 모임 이름표(여복·남복 등)
 }
 
-// 콕 면제권 한 장 — 운영진 전용 응답. 한 사람은 한 사용 기간에 한 장
+// 콕 면제권 한 장 — 운영진 전용 응답. 한 사람은 같은 이유로 한 사용 기간에 한 장
 export interface IShuttleWaiver {
   id: string;
   memberId: string;
   name: string;
   sameNameTag: string | null;
   kind: ShuttleWaiverKind;
+  reason: ShuttleWaiverReason;
   validFrom: string; // YYYY-MM-DD
   validUntil: string; // YYYY-MM-DD, 그날 포함
   usedDate: string | null; // 쓴 모임 날짜 — 안 썼으면 null
@@ -549,7 +559,7 @@ export interface ISessionWaiver {
   used: boolean; // 이 출석에 썼나
 }
 
-// 면제권 발급 — 사용 기간과 받을 사람 명단. 같은 기간으로 다시 보내면 명단을 이것으로 맞춘다(이미 쓴 면제권은 그대로 둔다)
+// 이달의 출석 면제권 발급 — 사용 기간과 받을 사람 명단. 같은 기간으로 다시 보내면 명단을 이것으로 맞춘다(이미 쓴 면제권과 다른 이유로 받은 면제권은 그대로 둔다)
 export interface IIssueShuttleWaiversDto {
   validFrom: string;
   validUntil: string;
