@@ -369,6 +369,26 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   }, [view]);
   const monthFirst = dayKey(view.year, view.month, 1);
   const monthLast = dayKey(view.year, view.month, new Date(view.year, view.month, 0).getDate());
+  // 이달 생일자에게 주기 — 자동 지급을 시작하기 전의 달이나 뒤늦게 생년월일을 등록한 사람용. 보고 있는 달이 이번 달일 때만 보인다
+  const thisMonth = today.startsWith(`${view.year}-${pad(view.month)}`);
+  const [birthdayBusy, setBirthdayBusy] = useState(false);
+  const issueBirthdays = async () => {
+    setBirthdayBusy(true);
+    setCancelError(null);
+    try {
+      const issued = await api<IShuttleWaiver[]>('/waivers/birthdays', { method: 'POST', admin: true });
+      const ids = new Set(issued.map((waiver) => waiver.id));
+      const added = issued.filter((waiver) => !waivers?.some((w) => w.id === waiver.id)).length;
+      setWaivers((prev) => (prev ? [...prev.filter((waiver) => !ids.has(waiver.id)), ...issued] : prev));
+      setGranted(
+        added > 0 ? `이달 생일자 ${added}명에게 하루 면제를 주었어요` : issued.length > 0 ? '이달 생일자는 이미 모두 받았어요' : '이달이 생일인 모임원이 없어요',
+      );
+    } catch (e) {
+      setCancelError(e instanceof ApiError ? e.message : '생일 면제권을 주지 못했습니다.');
+    } finally {
+      setBirthdayBusy(false);
+    }
+  };
   const onGranted = (waiver: IShuttleWaiver) => {
     if (waiver.validFrom <= monthLast && waiver.validUntil >= monthFirst) setWaivers((prev) => (prev ? [...prev, waiver] : prev));
     setGranted(`${waiver.name} 님에게 ${REASON_LABEL[waiver.reason]} ${KIND_LABEL[waiver.kind]}(${waiverPeriodLabel(waiver)})를 주었어요`);
@@ -428,17 +448,29 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
       {granting ? (
         <WaiverGrantPanel today={today} onGranted={onGranted} onClose={() => setGranting(false)} />
       ) : (
-        <button
-          onClick={() => {
-            setGranted(null);
-            setGranting(true);
-          }}
-          className="tap h-11 shrink-0 rounded-xl border border-court/40 text-sm font-bold text-court"
-        >
-          + 면제권 직접 주기
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <button
+            onClick={() => {
+              setGranted(null);
+              setGranting(true);
+            }}
+            className="tap h-11 min-w-0 flex-1 rounded-xl border border-court/40 text-sm font-bold whitespace-nowrap text-court"
+          >
+            + 직접 주기
+          </button>
+          {thisMonth && (
+            <button
+              onClick={() => void issueBirthdays()}
+              disabled={birthdayBusy || !waivers}
+              className="tap h-11 min-w-0 flex-1 rounded-xl border border-gold/40 text-sm font-bold whitespace-nowrap text-gold disabled:opacity-40"
+            >
+              이달 생일자에게 주기
+            </button>
+          )}
+        </div>
       )}
       {granted && <p className="shrink-0 text-caption break-keep text-court">{granted}</p>}
+      {cancelError && <p className="shrink-0 text-caption text-coral">{cancelError}</p>}
 
       {error && <p className="py-6 text-center text-sm text-coral">{error}</p>}
       {!error && !waivers && <p className="py-6 text-center text-sm text-dim">불러오는 중...</p>}
@@ -453,7 +485,6 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
             {waivers.length}장 중 {usedCount}장 사용 · 사용은 관제판에서 콕 확인할 때 기록해요. 잘못 기록했으면 사용 날짜를 두 번 눌러
             취소하고, 기록을 놓쳤으면 미사용을 눌러 쓴 날을 고르세요
           </p>
-          {cancelError && <p className="shrink-0 text-caption text-coral">{cancelError}</p>}
           <div className="flex flex-col gap-1.5">
             {waivers.map((waiver) => {
               const [, usedMonth, usedDay] = (waiver.usedDate ?? '').split('-').map(Number);

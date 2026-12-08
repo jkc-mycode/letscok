@@ -164,6 +164,20 @@ describe('ensureBirthdayWaivers', () => {
     expect(await birthdays()).toEqual([['가람', 'FULL', '2027-02-01', '2027-02-28']]);
   });
 
+  it('자동 지급을 시작하기 전의 달에는 저절로 주지 않고, 직접 지급하면 준다(이미 받은 사람은 그대로)', async () => {
+    await born('가람', '1990-01-10');
+    await service.ensureBirthdayWaivers(new Date('2027-01-31'));
+    expect(await birthdays()).toEqual([]);
+
+    const first = await service.issueBirthdayWaivers(new Date('2027-01-15'));
+    await born('나래', '1995-01-20'); // 지급 뒤에 등록한 생일자
+    const second = await service.issueBirthdayWaivers(new Date('2027-01-16'));
+
+    expect(first.map((w) => [w.name, w.kind, w.reason])).toEqual([['가람', 'FULL', 'BIRTHDAY']]);
+    expect(second.map((w) => w.name)).toEqual(['가람', '나래']);
+    expect(second[0].id).toBe(first[0].id);
+  });
+
   it('운영진이 지운 생일 면제권은 그달에 되살리지 않는다', async () => {
     const kept = await born('가람', '1990-02-10');
     const removed = await born('나래', '1995-02-11');
@@ -180,7 +194,7 @@ describe('ensureBirthdayWaivers', () => {
     const unused = await born('가람', '1990-01-10');
     const used = await born('나래', '1995-01-20');
     await born('다온', '1992-02-03');
-    await service.ensureBirthdayWaivers(new Date('2027-01-05'));
+    await service.issueBirthdayWaivers(new Date('2027-01-05'));
     await service.use((await seedAttendance(used.id, '2027-01-12')).id);
 
     await service.ensureBirthdayWaivers(new Date('2027-02-01'));

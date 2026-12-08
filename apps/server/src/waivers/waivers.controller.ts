@@ -23,6 +23,12 @@ export class WaiversController {
     return { success: true, data: await this.waiversService.issue(dto) };
   }
 
+  // 이달 생일자에게 생일 면제권 주기 — 자동 지급 전의 달이나 뒤늦게 등록한 생일자용. 그달 생일 면제권 전부를 돌려준다
+  @Post('waivers/birthdays')
+  async issueBirthdays(): Promise<IApiResponse<IShuttleWaiver[]>> {
+    return { success: true, data: await this.waiversService.issueBirthdayWaivers() };
+  }
+
   // 한 장 직접 주기(대회 상품 등)와 고치기·지우기
   @Post('waivers')
   async grant(@Body() dto: GrantWaiverDto): Promise<IApiResponse<IShuttleWaiver>> {

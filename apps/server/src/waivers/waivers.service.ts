@@ -23,6 +23,9 @@ function parseDay(value: string): Date {
   return date;
 }
 
+// 생일 면제권을 달마다 저절로 주기 시작하는 달 — 그 전(인원 정리 전)에는 운영진이 버튼으로 직접 준다
+const BIRTHDAY_AUTO_FROM = new Date(Date.UTC(2027, 1, 1));
+
 // 콕 면제권 — 이달의 출석 공지에서 발급하거나 운영진이 직접 주고, 생일 면제권은 달마다 저절로 생긴다. 관제판 콕 확인 자리에서 쓴다. 전부 운영진 전용
 @Injectable()
 export class WaiversService {
@@ -78,27 +81,36 @@ export class WaiversService {
     await this.notifyOpenSessions();
   }
 
-  // 생일 면제권 — 그달이 생일인 모임원(게스트 제외)에게 그달 한 달 동안 쓰는 하루 면제를 준다
-  // 서버가 쉬는 동안에는 1일 0시에 맞춘 작업이 돌지 않아서, 그달에 면제권을 처음 읽을 때 지급한다
+  // 생일 면제권 자동 지급 — 그달에 면제권을 처음 읽을 때 지급한다(서버가 쉬는 동안에는 1일 0시에 맞춘 작업이 돌지 않는다)
   // 그달 생일 면제권이 한 장이라도 있으면 이미 지급한 달로 본다 — 운영진이 지운 것을 되살리지 않는다(뒤늦게 등록한 생일자는 직접 준다)
-  // 지급하면서 지난달까지의 생일 면제권 중 안 쓴 것을 지운다. 쓴 것은 그날의 사용 기록이라 남긴다
   async ensureBirthdayWaivers(today: Date = todayKst()): Promise<void> {
+    const validFrom = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
+    if (validFrom < BIRTHDAY_AUTO_FROM) return;
+    if (await this.prisma.shuttleWaiver.count({ where: { reason: ShuttleWaiverReason.BIRTHDAY, validFrom } })) return;
+    await this.issueBirthdayWaivers(today);
+  }
+
+  // 생일 면제권 지급 — 그달이 생일인 모임원(게스트 제외)에게 그달 한 달 동안 쓰는 하루 면제를 준다. 이미 받은 사람은 그대로 둔다
+  // 지급하면서 지난달까지의 생일 면제권 중 안 쓴 것을 지운다. 쓴 것은 그날의 사용 기록이라 남긴다
+  // 자동 지급 전의 달이나 뒤늦게 등록한 생일자에게는 현황 팝업의 버튼으로 이것을 직접 부른다
+  async issueBirthdayWaivers(today: Date = todayKst()): Promise<IShuttleWaiver[]> {
     const [year, month] = [today.getUTCFullYear(), today.getUTCMonth()];
     const validFrom = new Date(Date.UTC(year, month, 1));
     const reason = ShuttleWaiverReason.BIRTHDAY;
-    if (await this.prisma.shuttleWaiver.count({ where: { reason, validFrom } })) return;
     await this.prisma.shuttleWaiver.deleteMany({ where: { reason, usedAttendanceId: null, validUntil: { lt: validFrom } } });
     const members = await this.prisma.member.findMany({
       where: { deletedAt: null, isGuest: false, birthDate: { not: null } },
       select: { id: true, birthDate: true },
     });
     const validUntil = new Date(Date.UTC(year, month + 1, 0));
-    await this.prisma.shuttleWaiver.createMany({
+    const { count } = await this.prisma.shuttleWaiver.createMany({
       data: members
         .filter((member) => member.birthDate?.getUTCMonth() === month)
         .map((member) => ({ memberId: member.id, kind: ShuttleWaiverKind.FULL, reason, validFrom, validUntil })),
-      skipDuplicates: true, // 두 화면이 동시에 처음 읽어도 한 장만 생긴다
+      skipDuplicates: true, // 두 화면이 동시에 눌러도 한 장만 생긴다
     });
+    if (count > 0) await this.notifyOpenSessions();
+    return this.find({ reason, validFrom });
   }
 
   // 이달의 출석 발급 — 같은 기간으로 다시 보내면 명단을 이번 것으로 맞춘다(공지 명단을 고쳐 다시 누르는 경우)
