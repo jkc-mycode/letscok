@@ -1,13 +1,24 @@
 'use client';
 
-import { IHistoryMonthlyAttendance, IShuttleWaiver, IWaiverUsableDay, MemberRole, ShuttleWaiverKind } from '@letscok/shared-types';
+import {
+  IHistoryMonthlyAttendance,
+  IMember,
+  ISaveShuttleWaiverDto,
+  IShuttleWaiver,
+  IWaiverUsableDay,
+  MemberRole,
+  ShuttleWaiverKind,
+} from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
+import { ClearableInput } from '@/components/clearable-input';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Sheet } from '@/components/sheet';
+import { KIND_LABEL, REASON_LABEL, WaiverForm, defaultWaiver, waiverPeriodLabel } from '@/components/waiver-form';
 import { api, ApiError } from '@/lib/api';
 import { WEEKDAYS, dayKey, shiftMonth, todayKey, type MonthView } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 import { useCopy } from '@/lib/use-copy';
+import { useMemberSearch } from '@/lib/use-member-search';
 
 const DEFAULT_MIN_COUNT = 10; // 다회 출석자 기준 횟수 — 모임이 적은 달에는 화면에서 낮춘다
 
@@ -273,9 +284,67 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-const KIND_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제', ONE: '1개 면제' };
+// 면제권 직접 주기 — 받을 사람을 이름으로 찾아 고르고, 이유·종류·사용 기간을 정한다(대회 상품 등 공지 명단 밖에서 주는 경우)
+function WaiverGrantPanel({ today, onGranted, onClose }: { today: string; onGranted: (waiver: IShuttleWaiver) => void; onClose: () => void }) {
+  const [query, setQuery] = useState('');
+  const [member, setMember] = useState<IMember | null>(null);
+  const results = useMemberSearch(query, { admin: true, enabled: !member });
+  const grant = async (value: ISaveShuttleWaiverDto) => {
+    if (!member) return;
+    onGranted(await api<IShuttleWaiver>('/waivers', { method: 'POST', admin: true, body: { memberId: member.id, ...value } }));
+  };
 
-// 콕 면제권 현황 — 그 달에 쓰는 면제권을 누가 받았고 썼는지
+  return (
+    <div className="flex shrink-0 flex-col gap-2.5 rounded-xl border border-line p-3">
+      {member ? (
+        <div className="flex items-center gap-2 text-sm">
+          <span className="w-9 shrink-0 text-caption text-dim">대상</span>
+          <span className="min-w-0 truncate font-bold">{member.name}</span>
+          {member.birthDate && <span className="shrink-0 text-caption text-dim">{member.birthDate}</span>}
+          <button onClick={() => setMember(null)} className="tap ml-auto h-8 shrink-0 rounded-lg border border-line px-2 text-xs text-dim">
+            바꾸기
+          </button>
+        </div>
+      ) : (
+        <>
+          <ClearableInput
+            autoComplete="off"
+            enterKeyHint="search"
+            aria-label="받을 사람 이름 검색"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onClear={() => setQuery('')}
+            placeholder="받을 사람 이름으로 검색"
+            className="h-11 rounded-xl border border-line bg-panel px-3 text-sm outline-none placeholder:text-faint focus:border-court"
+          />
+          {results.length > 0 && (
+            <div className="flex max-h-44 shrink-0 flex-col gap-1 overflow-y-auto">
+              {results.map((found) => (
+                <button
+                  key={found.id}
+                  onClick={() => setMember(found)}
+                  className="tap flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-panel2 px-3 text-left text-sm"
+                >
+                  <span className="min-w-0 truncate font-medium">{found.name}</span>
+                  <span className="shrink-0 text-caption text-dim">{found.isGuest ? '게스트' : (found.birthDate ?? '')}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <WaiverForm
+        initial={defaultWaiver(today)}
+        submitLabel="면제권 주기"
+        disabledReason={member ? null : '받을 사람을 골라주세요'}
+        onSubmit={grant}
+        onCancel={onClose}
+      />
+    </div>
+  );
+}
+
+// 콕 면제권 현황 — 그 달에 쓸 수 있는 면제권을 누가 왜 받았고 썼는지
 export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   const today = useMemo(todayKey, []);
   const [view, setView] = useState<MonthView>(() => {
@@ -290,10 +359,21 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   const [cancelError, setCancelError] = useState<string | null>(null);
   // 뒤늦게 사용 기록 — 관제판에서 놓쳤거나 잘못 취소했을 때. 미사용 줄을 누르면 그 사람이 기간 안에 나온 날이 펼쳐지고, 날짜를 고르면 그날 쓴 것으로 기록한다
   const [picking, setPicking] = useState<{ waiverId: string; days: IWaiverUsableDay[] | null } | null>(null);
+  // 직접 주기 — 준 면제권의 사용 기간이 보고 있는 달에 걸치면 목록에 바로 넣는다
+  const [granting, setGranting] = useState(false);
+  const [granted, setGranted] = useState<string | null>(null);
   useEffect(() => {
     setCancelError(null);
     setPicking(null);
+    setGranted(null);
   }, [view]);
+  const monthFirst = dayKey(view.year, view.month, 1);
+  const monthLast = dayKey(view.year, view.month, new Date(view.year, view.month, 0).getDate());
+  const onGranted = (waiver: IShuttleWaiver) => {
+    if (waiver.validFrom <= monthLast && waiver.validUntil >= monthFirst) setWaivers((prev) => (prev ? [...prev, waiver] : prev));
+    setGranted(`${waiver.name} 님에게 ${REASON_LABEL[waiver.reason]} ${KIND_LABEL[waiver.kind]}(${waiverPeriodLabel(waiver)})를 주었어요`);
+    setGranting(false);
+  };
   const openDays = async (waiver: IShuttleWaiver) => {
     setCancelError(null);
     if (picking?.waiverId === waiver.id) return setPicking(null);
@@ -345,17 +425,32 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
+      {granting ? (
+        <WaiverGrantPanel today={today} onGranted={onGranted} onClose={() => setGranting(false)} />
+      ) : (
+        <button
+          onClick={() => {
+            setGranted(null);
+            setGranting(true);
+          }}
+          className="tap h-11 shrink-0 rounded-xl border border-court/40 text-sm font-bold text-court"
+        >
+          + 면제권 직접 주기
+        </button>
+      )}
+      {granted && <p className="shrink-0 text-caption break-keep text-court">{granted}</p>}
+
       {error && <p className="py-6 text-center text-sm text-coral">{error}</p>}
       {!error && !waivers && <p className="py-6 text-center text-sm text-dim">불러오는 중...</p>}
       {waivers?.length === 0 && (
         <p className="py-6 text-center text-sm break-keep text-faint">
-          이 달에 쓰는 면제권이 없어요. 랭킹의 출석 공지에서 발급할 수 있어요
+          이 달에 쓸 수 있는 면제권이 없어요. 이달의 출석 면제권은 랭킹의 출석 공지에서 발급해요
         </p>
       )}
       {waivers && waivers.length > 0 && (
         <>
           <p className="shrink-0 text-caption text-dim">
-            {waivers.length}명 중 {usedCount}명 사용 · 사용은 관제판에서 콕 확인할 때 기록해요. 잘못 기록했으면 사용 날짜를 두 번 눌러
+            {waivers.length}장 중 {usedCount}장 사용 · 사용은 관제판에서 콕 확인할 때 기록해요. 잘못 기록했으면 사용 날짜를 두 번 눌러
             취소하고, 기록을 놓쳤으면 미사용을 눌러 쓴 날을 고르세요
           </p>
           {cancelError && <p className="shrink-0 text-caption text-coral">{cancelError}</p>}
@@ -375,6 +470,12 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
                     }`}
                   >
                     {KIND_LABEL[waiver.kind]}
+                  </span>
+                  <span className="shrink-0 text-caption whitespace-nowrap text-dim">
+                    {REASON_LABEL[waiver.reason]}
+                    {(waiver.validFrom !== monthFirst || waiver.validUntil !== monthLast) && (
+                      <span className="tabular ml-1 text-faint">{waiverPeriodLabel(waiver)}</span>
+                    )}
                   </span>
                   {waiver.usedDate ? (
                     <ConfirmButton
