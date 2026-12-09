@@ -323,7 +323,7 @@ function WaiverGrantPanel({ today, onGranted, onClose }: { today: string; onGran
                 <button
                   key={found.id}
                   onClick={() => setMember(found)}
-                  className="tap flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-panel2 px-3 text-left text-sm"
+                  className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-panel2 px-3 text-left text-sm"
                 >
                   <span className="min-w-0 truncate font-medium">{found.name}</span>
                   <span className="shrink-0 text-caption text-dim">{found.isGuest ? '게스트' : (found.birthDate ?? '')}</span>

@@ -24,6 +24,8 @@ export function ConfirmButton({
   onConfirm: () => void;
 }) {
   const [armed, setArmed] = useState(false);
+  // 첫 탭 때의 너비 — 문구가 짧아져 버튼이 줄면 같은 자리의 두 번째 탭이 버튼 밖에 떨어진다
+  const [heldWidth, setHeldWidth] = useState<number | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
@@ -34,6 +36,7 @@ export function ConfirmButton({
         e.stopPropagation(); // 줄 전체가 버튼인 명단 안에서도 줄 동작이 같이 눌리지 않게
         if (timer.current) clearTimeout(timer.current);
         if (!armed) {
+          setHeldWidth(e.currentTarget.offsetWidth);
           setArmed(true);
           timer.current = setTimeout(() => setArmed(false), 3000);
           return;
@@ -43,6 +46,7 @@ export function ConfirmButton({
       }}
       disabled={disabled}
       title={title}
+      style={armed ? { minWidth: heldWidth } : undefined}
       className={`${className} ${armed ? armedCls : idleCls}`}
     >
       {armed ? confirmLabel : label}
