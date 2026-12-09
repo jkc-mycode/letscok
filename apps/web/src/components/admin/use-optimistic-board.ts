@@ -455,8 +455,8 @@ export function useOptimisticBoard({
           return false;
         }
         if (kind !== 'FINISHED') return true;
-        // 잘못 누른 종료는 보통 바로 알아챈다 — 10초 동안 [되돌리기](그 뒤엔 게임 기록에서 길게 눌러 되돌린다)
-        showToast(`${courtNo ? `${courtNo}번 코트 ` : ''}게임 종료`, 'success', 10_000, {
+        // 잘못 누른 종료는 보통 바로 알아챈다 — 3초 동안 [되돌리기](그 뒤엔 게임 기록에서 길게 눌러 되돌린다)
+        showToast(`${courtNo ? `${courtNo}번 코트 ` : ''}게임 종료`, 'success', 3000, {
           label: '되돌리기',
           onClick: () => {
             hideToast();
