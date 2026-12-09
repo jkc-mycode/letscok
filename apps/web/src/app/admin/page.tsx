@@ -1,6 +1,7 @@
 'use client';
 
 import { ISessionSnapshot, ISessionWaiver } from '@letscok/shared-types';
+import * as Sentry from '@sentry/nextjs';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoginGate, useAdminAuth } from '@/components/admin-gate';
@@ -327,12 +328,61 @@ function BoardBody({
     const previous = { overscroll: root.style.overscrollBehavior, overflow: root.style.overflow };
     root.style.overscrollBehavior = 'none';
     root.style.overflow = 'hidden';
+    // 밀린 순간의 상태를 Sentry에 남긴다 — 원인을 가리기 위한 기록이라 숫자와 요소 종류만 보낸다(10초에 한 번)
+    let touches = 0;
+    const onTouch = (e: TouchEvent) => {
+      touches = e.touches.length;
+    };
+    let reportedAt = 0;
+    const report = (kind: 'page' | 'viewport') => {
+      if (Date.now() - reportedAt < 10_000) return;
+      reportedAt = Date.now();
+      const view = window.visualViewport;
+      const focused = document.activeElement;
+      const below = [...document.body.querySelectorAll('*')]
+        .filter((el) => el.getBoundingClientRect().bottom + window.scrollY > root.clientHeight + 1)
+        .slice(0, 5)
+        .map((el) => `${el.tagName} ${String(el.getAttribute('class') ?? '').slice(0, 60)}`);
+      Sentry.captureMessage('관제판 화면 밀림', {
+        level: 'warning',
+        extra: {
+          kind,
+          scroll: [window.scrollX, window.scrollY],
+          inner: [window.innerWidth, window.innerHeight],
+          page: [root.scrollWidth, root.scrollHeight, root.clientWidth, root.clientHeight],
+          view: view ? [view.width, view.height, view.offsetLeft, view.offsetTop, view.scale] : null,
+          touches,
+          dragging: !!document.querySelector('[aria-roledescription="draggable"][aria-pressed="true"]'),
+          focused: focused ? focused.tagName : null,
+          below,
+        },
+      });
+    };
     const pin = () => {
-      if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+      if (window.scrollX === 0 && window.scrollY === 0) return;
+      report('page');
+      window.scrollTo(0, 0);
+    };
+    // 페이지는 그대로인데 보이는 영역만 밀리거나 커진 경우(확대) — 되돌릴 수는 없고 기록만 한다
+    // 글을 쓰는 중에는 키보드가 입력 칸을 보이게 미는 것이 정상이라 뺀다
+    const onViewport = () => {
+      if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) return;
+      const view = window.visualViewport;
+      if (view && (view.offsetTop > 1 || view.offsetLeft > 1 || view.scale > 1.01)) report('viewport');
     };
     window.addEventListener('scroll', pin, { passive: true });
+    window.addEventListener('touchstart', onTouch, { passive: true });
+    window.addEventListener('touchend', onTouch, { passive: true });
+    window.addEventListener('touchcancel', onTouch, { passive: true });
+    window.visualViewport?.addEventListener('scroll', onViewport);
+    window.visualViewport?.addEventListener('resize', onViewport);
     return () => {
       window.removeEventListener('scroll', pin);
+      window.removeEventListener('touchstart', onTouch);
+      window.removeEventListener('touchend', onTouch);
+      window.removeEventListener('touchcancel', onTouch);
+      window.visualViewport?.removeEventListener('scroll', onViewport);
+      window.visualViewport?.removeEventListener('resize', onViewport);
       root.style.overscrollBehavior = previous.overscroll;
       root.style.overflow = previous.overflow;
     };
