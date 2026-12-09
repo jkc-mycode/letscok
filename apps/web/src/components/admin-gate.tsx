@@ -109,7 +109,7 @@ export function LoginGate({
           (보드 안쪽은 화면이 빽빽해서 배너를 끼울 자리가 마땅치 않다) */}
       <InstallPrompt app="admin" />
       <HomeLink className="flex h-11 items-center self-start text-caption font-bold tracking-[0.3em] text-court transition-opacity hover:opacity-70">
-        LETSCOK
+        LETSCOCK
       </HomeLink>
       <header className="flex flex-col gap-4">
         <AdminMark />

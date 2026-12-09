@@ -190,7 +190,7 @@ function MemberBoardPage() {
         {/* 로고 = 홈 링크. 동시에 연 모임이 있으면 내 모임 이름을 옆에 */}
         <div className="flex items-center gap-2">
           <HomeLink className="flex h-11 items-center self-start text-caption font-bold tracking-[0.3em] text-court transition-opacity hover:opacity-70">
-            LETSCOK
+            LETSCOCK
           </HomeLink>
           {snapshot.openSessions.length > 1 && (
             <span className="ml-auto rounded-full bg-court/15 px-3 py-1 text-body-sm font-bold text-court">
@@ -663,7 +663,7 @@ function Centered({ title, desc }: { title: string; desc: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
       <HomeLink className="text-caption font-bold tracking-[0.3em] text-court transition-opacity hover:opacity-70">
-        LETSCOK
+        LETSCOCK
       </HomeLink>
       <h1 className="text-display font-bold">{title}</h1>
       <p className="text-body text-dim">{desc}</p>

@@ -166,7 +166,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           나중에 앱·사파리로 열었을 때 "체크인이 필요해요"가 뜬다 */}
       <InstallPrompt />
       <HomeLink className="flex h-11 items-center self-start text-caption font-bold tracking-[0.3em] text-court transition-opacity hover:opacity-70">
-        LETSCOK
+        LETSCOCK
       </HomeLink>
       {children}
     </main>

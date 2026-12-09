@@ -29,7 +29,7 @@ export default function HomePage() {
     <main className="flex min-h-dvh flex-col items-center justify-center gap-8">
       <InstallPrompt className="mx-5 self-stretch sm:mx-auto sm:w-full sm:max-w-md" />
       <div className="text-center">
-        <p className="text-sm font-medium tracking-[0.3em] text-court">LETSCOK</p>
+        <p className="text-sm font-medium tracking-[0.3em] text-court">LETSCOCK</p>
         <h1 className="mt-2 text-4xl font-bold">
           렛츠콕{' '}
           <span onClick={handleTap} className="cursor-default select-none" aria-hidden>

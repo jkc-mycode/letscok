@@ -429,7 +429,7 @@ export function TournamentLiveView({ detail }: { detail: ITournamentDetail }) {
   return (
     <>
       <header className="flex flex-col items-center gap-1 pt-2 text-center">
-        <span className="text-caption font-bold tracking-[0.3em] text-court">LETSCOK</span>
+        <span className="text-caption font-bold tracking-[0.3em] text-court">LETSCOCK</span>
         <h1 className="text-title font-bold">{detail.tournament.name}</h1>
       </header>
       <TournamentScoreboard standings={standings} final={closed} />

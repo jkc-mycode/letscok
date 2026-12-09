@@ -26,7 +26,7 @@ export default function TournamentBoardPage() {
   if (!detail) {
     return (
       <main className="flex h-dvh flex-col items-center justify-center gap-[2vh] text-center">
-        <span className="text-[2.5vh] font-bold tracking-[0.3em] text-court">LETSCOK</span>
+        <span className="text-[2.5vh] font-bold tracking-[0.3em] text-court">LETSCOCK</span>
         <h1 className="text-[6vh] font-bold">{loading ? '불러오는 중...' : '대회가 시작되면 여기에 현황이 나와요'}</h1>
       </main>
     );
@@ -57,7 +57,7 @@ function FinalBoard({ detail }: { detail: ITournamentDetail }) {
   return (
     <main className="flex h-dvh flex-col gap-[2vh] overflow-hidden p-[2.5vh]">
       <section className="flex shrink-0 flex-col items-center gap-[1vh] rounded-[3vh] bg-panel px-[4vh] py-[3vh] text-center">
-        <span className="text-[2vh] font-bold tracking-[0.3em] text-court">LETSCOK</span>
+        <span className="text-[2vh] font-bold tracking-[0.3em] text-court">LETSCOCK</span>
         <span className="text-[3vh] font-bold text-dim">{detail.tournament.name} 최종 결과</span>
         <span className={`text-[13vh] leading-none font-bold ${winner.cls}`}>{winner.title}</span>
         <div className="flex w-full items-center">
@@ -114,7 +114,7 @@ function Board({ detail }: { detail: ITournamentDetail }) {
       <section className="flex shrink-0 items-center rounded-[3vh] bg-panel px-[4vh] py-[2vh]">
         <TeamScore label="청팀" wins={blue.wins} diff={blue.pointsFor - blue.pointsAgainst} cls="text-sky" />
         <div className="flex flex-col items-center gap-[0.5vh] px-[3vh] text-center">
-          <span className="text-[2vh] font-bold tracking-[0.3em] text-court">LETSCOK</span>
+          <span className="text-[2vh] font-bold tracking-[0.3em] text-court">LETSCOCK</span>
           <span className="text-[3.5vh] font-bold">{detail.tournament.name}</span>
           <span className="text-[2.5vh] text-dim">{leadText}</span>
           <span className="text-[2vh] text-faint">

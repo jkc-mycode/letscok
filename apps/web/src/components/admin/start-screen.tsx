@@ -70,7 +70,7 @@ export function StartScreen({
     <main className="fade-in mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-5 pt-2 pb-6">
       <InstallPrompt app="admin" />
       <HomeLink className="flex h-11 items-center self-start text-caption font-bold tracking-[0.3em] text-court transition-opacity hover:opacity-70">
-        LETSCOK
+        LETSCOCK
       </HomeLink>
       {openSessions.length === 0 ? (
         <>

@@ -32,7 +32,7 @@ export function NetHop({ size = 56 }: { size?: number }) {
   );
 }
 
-// 전체 화면 첫 로딩 — 네트 넘기기 + LETSCOK, 오래 걸리면 서버 깨우는 중 안내
+// 전체 화면 첫 로딩 — 네트 넘기기 + LETSCOCK, 오래 걸리면 서버 깨우는 중 안내
 export function LogoLoader({ className = '' }: { className?: string }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -42,7 +42,7 @@ export function LogoLoader({ className = '' }: { className?: string }) {
   return (
     <div role="status" aria-live="polite" className={`flex flex-col items-center justify-center gap-4 text-center ${className}`}>
       <NetHop size={64} />
-      <p className="text-xs font-medium tracking-[0.3em] text-court">LETSCOK</p>
+      <p className="text-xs font-medium tracking-[0.3em] text-court">LETSCOCK</p>
       <p className="min-h-10 text-sm leading-relaxed text-dim">
         {slow ? (
           <>
