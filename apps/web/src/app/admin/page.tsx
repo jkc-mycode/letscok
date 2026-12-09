@@ -320,12 +320,21 @@ function BoardBody({
   const dragEnabled = useBoardDragEnabled(); // 태블릿 이상 — 자석판처럼 끌어다 놓기
   // 보드가 떠 있는 동안 페이지 전체가 고무줄처럼 출렁이지 않게 — 짧아서 스크롤이 없는 목록에서 민 손짓은 곧장 페이지로 간다
   // 보드는 화면에 딱 맞춰 그려서 페이지 자체를 끌어당길 일이 없다(당겨서 새로고침도 보드에선 실수에 가깝다)
+  // 페이지 스크롤도 잠근다 — 태블릿에서 여러 손가락이 닿으면 보드가 위로 밀린 채 멈추고 아래에 빈 곳이 보였다(원인은 못 찾음)
+  // 그래도 밀리면 바로 제자리로 돌린다. 목록 안 스크롤은 각 구역이 따로 하므로 그대로다
   useEffect(() => {
     const root = document.documentElement;
-    const previous = root.style.overscrollBehavior;
+    const previous = { overscroll: root.style.overscrollBehavior, overflow: root.style.overflow };
     root.style.overscrollBehavior = 'none';
+    root.style.overflow = 'hidden';
+    const pin = () => {
+      if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+    };
+    window.addEventListener('scroll', pin, { passive: true });
     return () => {
-      root.style.overscrollBehavior = previous;
+      window.removeEventListener('scroll', pin);
+      root.style.overscrollBehavior = previous.overscroll;
+      root.style.overflow = previous.overflow;
     };
   }, []);
 
@@ -624,7 +633,7 @@ function BoardBody({
       <main
         ref={boardRef}
         style={{ '--tab-index': tabIndex } as React.CSSProperties}
-        className={`${animateIn ? 'fade-in ' : ''}flex h-dvh flex-col overflow-x-hidden overscroll-none p-2 md:p-4`}
+        className={`${animateIn ? 'fade-in ' : ''}flex h-dvh flex-col overflow-clip overscroll-none p-2 md:p-4`}
       >
         {/* 설치 안내 — 카톡으로 연 운영진도 브라우저로 나가게. 설치된 앱에선 뜨지 않는다 */}
         <InstallPrompt app="admin" className="mb-2 shrink-0" />
