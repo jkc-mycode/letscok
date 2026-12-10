@@ -296,3 +296,47 @@ describe('getCurrentSnapshot — 어느 모임을 줄지', () => {
     await expect(service.getCurrentSnapshot()).rejects.toThrow(NotFoundException);
   });
 });
+
+describe('close — 노쇼 자동 기록', () => {
+  const seed = (name: string) => prisma.member.create({ data: { name, grade: 'C', gender: 'MALE' } });
+  const attend = (sessionId: string, memberId: string, confirmed: boolean) =>
+    prisma.attendance.create({ data: { sessionId, memberId, shuttleConfirmedAt: confirmed ? new Date() : null } });
+  const noShowNames = async (sessionId: string) =>
+    (await prisma.noShow.findMany({ where: { sessionId }, include: { member: true }, orderBy: { member: { name: 'asc' } } })).map(
+      (row) => row.member.name,
+    );
+
+  it('끝낼 때 콕을 안 낸 사람만 노쇼로 남고, 다시 열어 늦게 온 사람은 다시 끝낼 때 빠진다', async () => {
+    const session = await service.open();
+    const [came, late, absent] = await Promise.all([seed('가람'), seed('나래'), seed('다온')]);
+    await attend(session.id, came.id, true);
+    await attend(session.id, late.id, false);
+    await attend(session.id, absent.id, false);
+
+    await service.close(session.id);
+    expect(await noShowNames(session.id)).toEqual(['나래', '다온']);
+
+    await service.open(false, undefined, session.id);
+    await prisma.attendance.updateMany({ where: { sessionId: session.id, memberId: late.id }, data: { shuttleConfirmedAt: new Date() } });
+    await service.close(session.id);
+    expect(await noShowNames(session.id)).toEqual(['다온']);
+  });
+
+  it('같은 날 다른 모임에서 콕을 낸 사람은 노쇼가 아니다 — 먼저 끝난 모임에서 잡혔어도 지운다', async () => {
+    const women = await service.open(false, '여복');
+    const men = await service.open(false, '남복');
+    const [movedEarly, movedLate] = await Promise.all([seed('가람'), seed('나래')]);
+    // 가람: 남복에서 이미 콕을 냈다. 나래: 여복이 끝난 뒤에야 남복에서 콕을 낸다
+    await attend(women.id, movedEarly.id, false);
+    await attend(men.id, movedEarly.id, true);
+    await attend(women.id, movedLate.id, false);
+
+    await service.close(women.id);
+    expect(await noShowNames(women.id)).toEqual(['나래']);
+
+    await attend(men.id, movedLate.id, true);
+    await service.close(men.id);
+    expect(await noShowNames(women.id)).toEqual([]);
+    expect(await noShowNames(men.id)).toEqual([]);
+  });
+});

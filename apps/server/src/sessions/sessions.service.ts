@@ -184,6 +184,19 @@ export class SessionsService {
       throw new NotFoundException('진행 중인 모임이 아닙니다.');
     }
 
+    // 노쇼 자동 기록 — 체크인만 되고 끝까지 콕을 안 낸 사람(AI 출석이 신청자를 미리 체크인해 둔 뒤 안 온 경우)
+    // 같은 날 다른 모임(여복·남복, 1부·2부)에서 콕을 낸 사람은 온 사람이라 뺀다
+    const [attendances, cameElsewhere] = await Promise.all([
+      this.prisma.attendance.findMany({ where: { sessionId: id }, select: { memberId: true, shuttleConfirmedAt: true } }),
+      this.prisma.attendance.findMany({
+        where: { ...COUNTED_ATTENDANCE, session: { date: session.date, id: { not: id } } },
+        select: { memberId: true },
+      }),
+    ]);
+    const came = attendances.filter((a) => a.shuttleConfirmedAt).map((a) => a.memberId);
+    const cameSomewhere = new Set([...came, ...cameElsewhere.map((a) => a.memberId)]);
+    const absent = attendances.filter((a) => !a.shuttleConfirmedAt && !cameSomewhere.has(a.memberId)).map((a) => a.memberId);
+
     const now = new Date();
     const [, , , closed] = await this.prisma.$transaction([
       // 미완료 게임은 집계 없이 해체 (FINISHED가 아니므로 게임 수 영향 없음)
@@ -204,6 +217,12 @@ export class SessionsService {
       this.prisma.session.update({
         where: { id },
         data: { status: 'CLOSED', closedAt: now },
+      }),
+      // 여기서 콕을 낸 사람의 그날 노쇼는 지운다 — 다시 연 뒤 늦게 왔거나, 먼저 끝난 옆 모임에서 노쇼로 잡힌 경우
+      this.prisma.noShow.deleteMany({ where: { memberId: { in: came }, session: { date: session.date } } }),
+      this.prisma.noShow.createMany({
+        data: absent.map((memberId) => ({ sessionId: id, memberId })),
+        skipDuplicates: true, // 다시 열었다 또 끝내도 한 건
       }),
     ]);
     this.realtime.broadcastSessionClosed(id);
