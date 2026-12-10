@@ -565,6 +565,17 @@ describe('getMemberSessions', () => {
     expect(second.items.map((item) => item.date)).toEqual(['2026-01-01']);
   });
 
+  it('개인 전적에도 노쇼한 모임이 실리고, 기간을 고르면 그 기간의 것만 준다', async () => {
+    const me = await seedMember('본인');
+    const [older, newer] = await Promise.all(['2026-01-01', '2026-02-08'].map((date) => seedClosedSession(date)));
+    await service.addNoShow(older.id, me.id);
+    await service.addNoShow(newer.id, me.id);
+
+    expect((await service.getMemberStats(me.id)).noShows.map((n) => n.date)).toEqual(['2026-02-08', '2026-01-01']);
+    const february = { from: new Date('2026-02-01'), to: new Date('2026-02-28') };
+    expect((await service.getMemberStats(me.id, undefined, february)).noShows.map((n) => n.date)).toEqual(['2026-02-08']);
+  });
+
   it('노쇼한 모임은 쪽과 상관없이 최신순으로 전부 준다', async () => {
     const me = await seedMember('본인');
     const [older, newer] = await Promise.all(['2026-01-01', '2026-01-08'].map((date) => seedClosedSession(date)));

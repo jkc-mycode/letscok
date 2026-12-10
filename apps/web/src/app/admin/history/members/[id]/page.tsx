@@ -74,6 +74,28 @@ function MemberStats() {
             ))}
           </section>
 
+          {/* 노쇼가 있는 사람만 — 없는 사람의 화면은 그대로 */}
+          {stats.noShows.length > 0 && (
+            <section>
+              <h2 className="pb-2 text-sm font-bold text-coral">노쇼 {stats.noShows.length}회</h2>
+              <div className="flex flex-col gap-2">
+                {stats.noShows.map((noShow) => (
+                  <Link
+                    key={noShow.sessionId}
+                    href={historyHref(`/admin/history/${noShow.sessionId}`, 'member')}
+                    className="flex items-center rounded-xl bg-coral/10 p-3 text-sm transition-colors hover:bg-coral/15"
+                  >
+                    <span className="font-medium">
+                      {dayWithWeekday(noShow.date)}
+                      {sessionTag(noShow) && <span className="ml-1.5 text-xs text-sky">{sessionTag(noShow)}</span>}
+                    </span>
+                    <span className="ml-auto text-xs font-bold text-coral">노쇼</span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section>
             <h2 className="pb-2 text-sm font-bold text-court">함께 뛴 사람 top 5</h2>
             {stats.topPartners.length === 0 && (

@@ -496,6 +496,7 @@ export interface IHistoryMemberStats {
   totalGames: number; // 총 게임 수 (세션별 gamesPlayed 합)
   lastAttendedDate: string | null; // 최근 출석일
   topPartners: IHistoryPartner[]; // 함께 뛴 top 5
+  noShows: { sessionId: string; date: string; part: number | null; label: string | null }[]; // 노쇼한 모임, 최신순 — 기간을 골라 조회하면 그 기간만
   recentSessions: { sessionId: string; date: string; part: number | null; label: string | null; gamesPlayed: number }[]; // 최근 모임 10개의 게임 수 — 기간을 골라 조회하면 그 기간의 모임 전부
 }
 

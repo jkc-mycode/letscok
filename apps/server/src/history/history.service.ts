@@ -329,8 +329,14 @@ export class HistoryService {
       }),
     );
 
+    const noShows = await this.prisma.noShow.findMany({
+      where: { memberId, ...inPeriod },
+      orderBy: [{ session: { date: 'desc' } }, { session: { openedAt: 'desc' } }],
+      select: { session: { select: { id: true, date: true, label: true } } },
+    });
+
     const listed = since || until ? attendances : attendances.slice(0, 10);
-    const recentParts = await this.dayParts(listed.map((attendance) => attendance.session));
+    const recentParts = await this.dayParts([...listed, ...noShows].map((row) => row.session));
     return {
       memberId: member.id,
       name: member.name,
@@ -343,6 +349,12 @@ export class HistoryService {
       totalGames: attendances.reduce((sum, a) => sum + a.gamesPlayed, 0),
       lastAttendedDate: attendances[0] ? toDateString(attendances[0].session.date) : null,
       topPartners: topPartners.map((partner) => ({ ...partner, sameNameTag: tags.get(partner.memberId) ?? null })),
+      noShows: noShows.map(({ session }) => ({
+        sessionId: session.id,
+        date: toDateString(session.date),
+        part: recentParts.get(session.id) ?? null,
+        label: session.label,
+      })),
       recentSessions: listed.map((attendance) => ({
         sessionId: attendance.sessionId,
         date: toDateString(attendance.session.date),
