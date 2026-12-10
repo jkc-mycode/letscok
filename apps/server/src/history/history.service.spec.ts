@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { HistoryService } from './history.service';
 
@@ -180,6 +180,45 @@ describe('getSessionDetail', () => {
 
   it('없는 세션은 404', async () => {
     await expect(service.getSessionDetail('none')).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe('노쇼', () => {
+  it('끝난 모임에 적으면 상세에 이름순으로 나오고, 두 번 적어도 한 건이며, 지우면 사라진다', async () => {
+    const session = await seedClosedSession('2026-01-01');
+    const [late, early] = await Promise.all([seedMember('나래'), seedMember('가람')]);
+
+    const first = await service.addNoShow(session.id, late.id);
+    await service.addNoShow(session.id, late.id);
+    await service.addNoShow(session.id, early.id);
+
+    expect((await service.getSessionDetail(session.id)).noShows.map((n) => n.name)).toEqual(['가람', '나래']);
+
+    await service.removeNoShow(first.id);
+    await service.removeNoShow(first.id); // 이미 지운 것을 또 지워도 오류가 아니다
+    expect((await service.getSessionDetail(session.id)).noShows.map((n) => n.name)).toEqual(['가람']);
+  });
+
+  it('그날 출석한 사람은 거절하고, 체크인만 되고 콕을 안 낸 사람은 적을 수 있다', async () => {
+    const session = await seedClosedSession('2026-01-01');
+    const [came, absent] = await Promise.all([seedMember('가람'), seedMember('나래')]);
+    await seedAttendance(session.id, came.id);
+    await seedAttendance(session.id, absent.id, 0, 'CHECKED_IN', false);
+
+    await expect(service.addNoShow(session.id, came.id)).rejects.toThrow(ConflictException);
+    expect((await service.addNoShow(session.id, absent.id)).memberId).toBe(absent.id);
+  });
+
+  it('진행 중인 모임, 없는 모임, 삭제된 모임원은 거절한다', async () => {
+    const open = await prisma.session.create({ data: { date: new Date('2026-01-02') } });
+    const closed = await seedClosedSession('2026-01-01');
+    const member = await seedMember('가람');
+    const removed = await prisma.member.create({ data: { name: '나래', grade: 'C', deletedAt: new Date() } });
+
+    await expect(service.addNoShow(open.id, member.id)).rejects.toThrow(ConflictException);
+    await expect(service.addNoShow('none', member.id)).rejects.toThrow(NotFoundException);
+    await expect(service.addNoShow(closed.id, removed.id)).rejects.toThrow(NotFoundException);
+    await expect(service.addNoShow(closed.id, 'none')).rejects.toThrow(NotFoundException);
   });
 });
 

@@ -1,10 +1,13 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   DefaultValuePipe,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -14,11 +17,13 @@ import {
   IHistoryMemberSessionPage,
   IHistoryMemberStats,
   IHistoryMonthlyAttendance,
+  IHistoryNoShow,
   IHistoryRankingEntry,
   IHistorySessionDetail,
   IHistorySessionListResponse,
 } from '@letscok/shared-types';
 import { AdminGuard } from '../common/guards/admin.guard';
+import { AddNoShowDto } from './dto/add-no-show.dto';
 import { HistoryService } from './history.service';
 
 // 'YYYY-MM-DD' 를 모임 날짜(@db.Date)와 비교할 값으로 — 형식이 다르거나 없는 날짜(2월 30일)는 거절
@@ -96,6 +101,18 @@ export class HistoryController {
     @Param('id') id: string,
   ): Promise<IApiResponse<IHistorySessionDetail>> {
     return { success: true, data: await this.historyService.getSessionDetail(id) };
+  }
+
+  // 노쇼 — 끝난 모임에 운영진이 직접 적고 지운다
+  @Post('sessions/:id/no-shows')
+  async addNoShow(@Param('id') id: string, @Body() dto: AddNoShowDto): Promise<IApiResponse<IHistoryNoShow>> {
+    return { success: true, data: await this.historyService.addNoShow(id, dto.memberId) };
+  }
+
+  @Delete('no-shows/:noShowId')
+  async removeNoShow(@Param('noShowId') noShowId: string): Promise<IApiResponse<null>> {
+    await this.historyService.removeNoShow(noShowId);
+    return { success: true, data: null };
   }
 
   // 개인 전적 — months·from·to 는 랭킹과 같다. 주면 그 기간의 기록만 센다

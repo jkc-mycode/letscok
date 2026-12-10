@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   IHistoryMemberGame,
   IHistoryMemberSessionPage,
   IHistoryMemberStats,
   IHistoryMonthlyAttendance,
+  IHistoryNoShow,
   IHistoryRankingEntry,
   IHistorySessionDetail,
   IHistorySessionListResponse,
@@ -12,6 +13,7 @@ import {
 import { toDateString } from '../common/utils/date.util';
 import { COUNTED_ATTENDANCE, memberAttendanceStats, nameTagsOf } from '../common/utils/member-stats';
 import { withSlots } from '../common/utils/game-slots';
+import type { Member } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 type DayRange = { from: Date; to: Date };
@@ -27,7 +29,16 @@ function periodOf(months?: number, range?: DayRange): { since?: Date; until?: Da
   return { since };
 }
 
-// 히스토리/전적 조회 — 전부 읽기 전용. 이미 쌓인 데이터의 집계라 사전 집계 테이블 없이
+const toNoShow = (row: { id: string; member: Member }): IHistoryNoShow => ({
+  id: row.id,
+  memberId: row.member.id,
+  name: row.member.name,
+  grade: row.member.grade,
+  gender: row.member.gender,
+  isGuest: row.member.isGuest,
+});
+
+// 히스토리/전적 조회 — 노쇼 기록 말고는 읽기 전용. 이미 쌓인 데이터의 집계라 사전 집계 테이블 없이
 // 조회 시 계산한다 (주 1~2회 모임 × 수십 명 규모 — 느려지면 그때 측정 후 도입)
 @Injectable()
 export class HistoryService {
@@ -83,7 +94,7 @@ export class HistoryService {
       throw new NotFoundException('모임 기록을 찾을 수 없습니다.');
     }
 
-    const [attendances, games] = await Promise.all([
+    const [attendances, games, noShows] = await Promise.all([
       this.prisma.attendance.findMany({
         where: { sessionId: id, ...COUNTED_ATTENDANCE }, // 체크인만 하고 콕을 안 낸 사람은 출석자가 아니다
         include: { member: true },
@@ -97,6 +108,7 @@ export class HistoryService {
         },
         orderBy: { startedAt: 'asc' },
       }),
+      this.prisma.noShow.findMany({ where: { sessionId: id }, include: { member: true }, orderBy: { member: { name: 'asc' } } }),
     ]);
 
     return {
@@ -128,7 +140,44 @@ export class HistoryService {
         })),
         lineup: withSlots(game.players).map((player) => ({ attendanceId: player.attendanceId, slot: player.slot })),
       })),
+      noShows: noShows.map(toNoShow),
     };
+  }
+
+  // 노쇼 적기 — 끝난 모임에만. 진행 중에는 늦게 올 수도 있어 아직 노쇼가 아니다
+  // 같은 사람을 두 번 눌러도 한 건으로 남는다
+  async addNoShow(sessionId: string, memberId: string): Promise<IHistoryNoShow> {
+    const [session, member, attended] = await Promise.all([
+      this.prisma.session.findUnique({ where: { id: sessionId }, select: { status: true } }),
+      this.prisma.member.findUnique({ where: { id: memberId }, select: { deletedAt: true } }),
+      this.prisma.attendance.findFirst({ where: { sessionId, memberId, ...COUNTED_ATTENDANCE }, select: { id: true } }),
+    ]);
+    if (!session) {
+      throw new NotFoundException('모임 기록을 찾을 수 없습니다.');
+    }
+    if (!member || member.deletedAt) {
+      throw new NotFoundException('모임원을 찾을 수 없습니다.');
+    }
+    if (session.status !== 'CLOSED') {
+      throw new ConflictException('끝난 모임에만 노쇼를 기록할 수 있습니다.');
+    }
+    // 체크인만 되고 콕을 안 낸 사람은 출석이 아니라서 노쇼로 적을 수 있다(AI 출석이 신청자를 미리 체크인해 둔 경우)
+    if (attended) {
+      throw new ConflictException('그날 출석한 사람은 노쇼로 기록할 수 없습니다.');
+    }
+
+    const row = await this.prisma.noShow.upsert({
+      where: { sessionId_memberId: { sessionId, memberId } },
+      create: { sessionId, memberId },
+      update: {},
+      include: { member: true },
+    });
+    return toNoShow(row);
+  }
+
+  // 노쇼 지우기 — 잘못 적었거나 사정을 뒤늦게 알았을 때. 이미 없으면 그대로 둔다
+  async removeNoShow(id: string): Promise<void> {
+    await this.prisma.noShow.deleteMany({ where: { id } });
   }
 
   // 참여 랭킹 — 전체 모임원의 출석·게임 수 순위 (멤버 색인 겸용이라 0회도 포함해 맨 아래로)

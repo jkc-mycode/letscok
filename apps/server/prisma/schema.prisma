@@ -114,6 +114,7 @@ model Member {
   tournamentParticipants TournamentParticipant[]
   tournamentProxyPlays   TournamentMatchPlayer[]
   shuttleWaivers         ShuttleWaiver[]
+  noShows                NoShow[]
 
   @@index([name])
   @@map("members")
@@ -168,6 +169,7 @@ model Session {
   courts      Court[]
   attendances Attendance[]
   games       Game[]
+  noShows     NoShow[]
 
   @@index([status])
   @@map("sessions")
@@ -253,6 +255,22 @@ model ShuttleWaiver {
   @@index([validFrom, validUntil]) // 오늘 쓸 수 있는 면제권 찾기(관제판)
   @@index([usedAttendanceId]) // 그 출석에 쓴 면제권 찾기(사용 취소·관제판)
   @@map("shuttle_waivers")
+}
+
+// 노쇼 — 참석을 누르고 연락 없이 안 온 사람. 렛츠콕은 참석 신청을 모르므로 운영진이 끝난 모임에 직접 적는다
+// 운영진 전용 응답에만 실린다
+model NoShow {
+  id        String   @id @default(cuid())
+  sessionId String
+  memberId  String
+  createdAt DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  member  Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, memberId]) // 한 모임에 한 사람은 한 번
+  @@index([memberId]) // 한 사람의 노쇼 찾기 — 모임원 관리의 이력과 횟수
+  @@map("no_shows")
 }
 
 // 4인 게임 1건 — QUEUED(대기 조합) 상태에서는 courtId null

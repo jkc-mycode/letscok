@@ -454,10 +454,25 @@ export interface IHistoryGame {
   lineup: { attendanceId: string; slot: number }[]; // 관제판 게임 기록에서 되돌릴 때 누르자마자 그 코트에 보여 주려고(운영진 전용 응답)
 }
 
+// 노쇼 한 건 — 참석을 누르고 연락 없이 안 온 사람. 운영진이 끝난 모임에 직접 적는다
+export interface IHistoryNoShow {
+  id: string;
+  memberId: string;
+  name: string;
+  grade: Grade;
+  gender: Gender | null;
+  isGuest: boolean;
+}
+
+export interface IAddNoShowDto {
+  memberId: string;
+}
+
 export interface IHistorySessionDetail {
   session: IHistorySessionSummary;
   attendees: IHistoryAttendee[]; // 그날 많이 뛴 순
   games: IHistoryGame[]; // 시작 시각 순
+  noShows: IHistoryNoShow[]; // 이름순
 }
 
 export interface IHistoryPartner {
