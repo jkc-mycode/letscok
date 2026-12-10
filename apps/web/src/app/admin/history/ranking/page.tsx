@@ -1,13 +1,14 @@
 'use client';
 
-import { IHistoryRankingEntry } from '@letscok/shared-types';
+import { IHistoryRankingEntry, matchesName } from '@letscok/shared-types';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { AdminGate } from '@/components/admin-gate';
 import { AttendanceNoticeSheet, WaiverListSheet } from '@/components/attendance-notice-sheet';
 import { PersonName, SameNameTagsProvider } from '@/components/badges';
+import { ClearableInput } from '@/components/clearable-input';
 import { HistoryTabs, historyHref } from '@/components/history-tabs';
-import { CalendarIcon } from '@/components/icons';
+import { CalendarIcon, SearchIcon } from '@/components/icons';
 import { InstallPrompt } from '@/components/install-prompt';
 import { Sheet } from '@/components/sheet';
 import {
@@ -71,8 +72,11 @@ function Ranking() {
   );
   // 게스트 빼고 보기 — 모임원끼리의 순위만 볼 때. 받은 목록에서 화면이 걸러 내고 순위도 남은 사람끼리 다시 매긴다
   const [hideGuests, setHideGuests] = useState(() => new URLSearchParams(window.location.search).get('guest') === 'off');
+  // 이름 검색(초성 포함) — 순위는 검색 전 그대로 보여 준다
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   useEffect(() => {
     const params = new URLSearchParams();
+    if (search.trim()) params.set('q', search.trim());
     if (range) {
       params.set('from', range.from);
       params.set('to', range.to);
@@ -89,7 +93,7 @@ function Ranking() {
     // 달력 팝업이 닫히면 열 때 쌓은 기록을 한 칸 되돌린다 — 방금 적은 주소가 그 칸과 함께 사라지므로 되돌린 뒤에 다시 적는다
     window.addEventListener('popstate', write);
     return () => window.removeEventListener('popstate', write);
-  }, [range, months, sortKey, hideGuests]);
+  }, [range, months, sortKey, hideGuests, search]);
 
   const { data: entries, error } = useApiQuery<IHistoryRankingEntry[]>(
     `/history/ranking${range ? `?from=${range.from}&to=${range.to}` : months ? `?months=${months}` : ''}`,
@@ -122,6 +126,11 @@ function Ranking() {
         a.name.localeCompare(b.name, 'ko'),
     );
   }, [entries, sortKey, hideGuests]);
+  const keyword = search.trim();
+  const visible = useMemo(
+    () => sorted?.map((entry, index) => ({ entry, rank: index + 1 })).filter(({ entry }) => matchesName(entry.name, keyword)) ?? null,
+    [sorted, keyword],
+  );
 
   return (
     <main className="fade-in mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-4 p-6">
@@ -198,6 +207,22 @@ function Ranking() {
         </div>
       </div>
 
+      <div className="relative">
+        <span className="pointer-events-none absolute top-1/2 left-3.5 z-10 -translate-y-1/2 text-faint">
+          <SearchIcon />
+        </span>
+        <ClearableInput
+          autoComplete="off"
+          enterKeyHint="search"
+          aria-label="모임원 이름 검색"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="이름으로 검색"
+          className="h-11 rounded-xl border border-line bg-panel pl-11 text-sm outline-none placeholder:text-faint focus:border-court"
+          onClear={() => setSearch('')}
+        />
+      </div>
+
       {periodDays.length > 0 && <PeriodDays key={`${range?.from}-${range?.to}-${months}`} days={periodDays} />}
 
       {error && <p className="py-10 text-center text-sm text-coral">{error}</p>}
@@ -210,9 +235,13 @@ function Ranking() {
         </p>
       )}
 
+      {keyword && sorted && sorted.length > 0 && visible?.length === 0 && (
+        <p className="py-10 text-center text-sm text-faint">검색 결과가 없어요</p>
+      )}
+
       <SameNameTagsProvider value={sameNameTags}>
         <div className="flex flex-col gap-2">
-          {sorted?.map((entry, index) => (
+          {visible?.map(({ entry, rank }) => (
             <Link
               key={entry.memberId}
               href={historyHref(`/admin/history/members/${entry.memberId}`, 'ranking', range ?? (months ? { months } : null))}
@@ -222,11 +251,11 @@ function Ranking() {
             >
               <span
                 // 100명부터는 세 자리 순위가 좁은 칸에서 줄바꿈된다 — 목록이 길 때만 칸을 넓혀 이름 자리를 아낀다
-                className={`${sorted.length >= 100 ? 'w-8' : 'w-6'} shrink-0 text-center font-mono text-sm font-bold whitespace-nowrap ${
-                  index < 3 && entry.totalSessions > 0 ? 'text-court' : 'text-faint'
+                className={`${(sorted?.length ?? 0) >= 100 ? 'w-8' : 'w-6'} shrink-0 text-center font-mono text-sm font-bold whitespace-nowrap ${
+                  rank <= 3 && entry.totalSessions > 0 ? 'text-court' : 'text-faint'
                 }`}
               >
-                {index + 1}
+                {rank}
               </span>
               <PersonName person={{ ...entry, id: entry.memberId }} nameClassName="min-w-0 truncate font-medium" crown guest="auto" />
               <span className="tabular ml-auto shrink-0 text-right font-mono text-xs text-dim">
