@@ -360,7 +360,7 @@ export class HistoryService {
       throw new NotFoundException('모임원을 찾을 수 없습니다.');
     }
 
-    const [attendances, total] = await Promise.all([
+    const [attendances, total, noShows] = await Promise.all([
       this.prisma.attendance.findMany({
         where: { memberId, ...COUNTED_ATTENDANCE },
         orderBy: [{ session: { date: 'desc' } }, { session: { openedAt: 'desc' } }, { id: 'desc' }], // 같은 날짜 두 모임도 2부가 위로, 쪽 경계에서 겹치거나 빠지지 않게
@@ -369,9 +369,14 @@ export class HistoryService {
         select: { sessionId: true, gamesPlayed: true, session: { select: { id: true, date: true, label: true } } },
       }),
       this.prisma.attendance.count({ where: { memberId, ...COUNTED_ATTENDANCE } }),
+      this.prisma.noShow.findMany({
+        where: { memberId },
+        orderBy: [{ session: { date: 'desc' } }, { session: { openedAt: 'desc' } }],
+        select: { session: { select: { id: true, date: true, label: true } } },
+      }),
     ]);
 
-    const parts = await this.dayParts(attendances.map((attendance) => attendance.session));
+    const parts = await this.dayParts([...attendances, ...noShows].map((row) => row.session));
     return {
       items: attendances.map((attendance) => ({
         sessionId: attendance.sessionId,
@@ -381,6 +386,12 @@ export class HistoryService {
         gamesPlayed: attendance.gamesPlayed,
       })),
       total,
+      noShows: noShows.map(({ session }) => ({
+        sessionId: session.id,
+        date: toDateString(session.date),
+        part: parts.get(session.id) ?? null,
+        label: session.label,
+      })),
       page,
       limit,
     };

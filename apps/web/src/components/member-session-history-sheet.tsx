@@ -10,6 +10,7 @@ import { sessionTag, timeLabel } from '@/lib/session-report';
 const PAGE_SIZE = 50;
 
 type Item = IHistoryMemberSessionPage['items'][number];
+type NoShow = IHistoryMemberSessionPage['noShows'][number];
 type DayGames = IHistoryMemberGame[] | 'loading' | 'error';
 
 // me = 이 이력의 주인 — 같은 팀 줄 맨 왼쪽에 강조해서(4명이 다 보이게)
@@ -88,6 +89,7 @@ export function MemberSessionHistorySheet({
 }) {
   const [items, setItems] = useState<Item[] | null>(null); // null=첫 로딩
   const [total, setTotal] = useState(0);
+  const [noShows, setNoShows] = useState<NoShow[]>([]);
   const [page, setPage] = useState(0); // 지금까지 받은 쪽 수
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -107,6 +109,7 @@ export function MemberSessionHistorySheet({
         );
         setItems((prev) => (next === 1 ? data.items : [...(prev ?? []), ...data.items]));
         setTotal(data.total);
+        setNoShows(data.noShows);
         setPage(next);
       } catch {
         setError(true);
@@ -156,6 +159,14 @@ export function MemberSessionHistorySheet({
   };
 
   const totalGames = items?.reduce((sum, item) => sum + item.gamesPlayed, 0) ?? 0;
+  // 노쇼한 날을 출석 사이 날짜 자리에 끼운다 — 아직 안 받은 옛 출석보다 오래된 노쇼는 그 쪽을 받은 뒤에 보인다
+  const oldestLoaded = items?.at(-1)?.date ?? '';
+  const rows: ({ kind: 'attended'; item: Item } | { kind: 'noShow'; item: NoShow })[] = [
+    ...(items ?? []).map((item) => ({ kind: 'attended' as const, item })),
+    ...(items === null ? [] : noShows)
+      .filter((noShow) => !hasMore || noShow.date >= oldestLoaded)
+      .map((item) => ({ kind: 'noShow' as const, item })),
+  ].sort((a, b) => b.item.date.localeCompare(a.item.date)); // 같은 날짜는 받은 순서 그대로
 
   return (
     // 수정 시트(z-50) 위에 뜬다 — 같은 층이라도 나중에 그려진 이 시트가 위에 온다
@@ -169,15 +180,28 @@ export function MemberSessionHistorySheet({
         <>
           <h3 className="min-w-0 truncate font-bold text-court">{name} 출석 이력</h3>
           {items !== null && <span className="tabular shrink-0 font-mono text-caption text-faint">{total}회</span>}
+          {noShows.length > 0 && (
+            <span className="tabular shrink-0 font-mono text-caption font-bold text-coral">노쇼 {noShows.length}회</span>
+          )}
         </>
       }
     >
       <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-1.5 scroll-area">
         {items === null && !error && <p className="py-8 text-center text-body-sm text-dim">불러오는 중...</p>}
-        {items !== null && items.length === 0 && (
+        {items !== null && rows.length === 0 && (
           <p className="py-8 text-center text-body-sm text-faint">출석 기록이 없어요</p>
         )}
-        {items?.map((item) => {
+        {rows.map((row) => {
+          if (row.kind === 'noShow') {
+            return (
+              <div key={`no-show-${row.item.sessionId}`} className="flex min-h-11 shrink-0 items-center rounded-xl bg-coral/10 px-3 text-sm">
+                <span className="tabular font-mono">{row.item.date}</span>
+                {sessionTag(row.item) && <span className="ml-1.5 text-xs text-sky">{sessionTag(row.item)}</span>}
+                <span className="ml-auto text-xs font-bold text-coral">노쇼</span>
+              </div>
+            );
+          }
+          const { item } = row;
           const open = openId === item.sessionId;
           const games = dayGames.get(item.sessionId);
           return (
@@ -217,7 +241,7 @@ export function MemberSessionHistorySheet({
         {/* 다 받았을 때만 합계 — 일부만 받은 상태의 합은 전체 게임 수와 달라 헷갈린다 */}
         {items !== null && items.length > 0 && !hasMore && !error && (
           <p className="py-3 text-center text-caption text-faint">
-            전체 {total}회 · {totalGames}게임
+            전체 {total}회 · {totalGames}게임{noShows.length > 0 && ` · 노쇼 ${noShows.length}회`}
           </p>
         )}
       </div>

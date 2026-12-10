@@ -141,7 +141,12 @@ export class MembersService {
 
   // 회원 + 출석 집계, 최근 출석순
   private async summaries(): Promise<IMemberSummary[]> {
-    const [members, byMember] = await Promise.all([this.prisma.member.findMany(), memberAttendanceStats(this.prisma)]);
+    const [members, byMember, noShows] = await Promise.all([
+      this.prisma.member.findMany(),
+      memberAttendanceStats(this.prisma),
+      this.prisma.noShow.groupBy({ by: ['memberId'], _count: { _all: true } }),
+    ]);
+    const noShowCounts = new Map(noShows.map((row) => [row.memberId, row._count._all]));
 
     return members
       .map((member) => {
@@ -152,6 +157,7 @@ export class MembersService {
           lastAttendedAt: stat?.lastDate ? toDateString(stat.lastDate) : null,
           totalSessions: stat?.totalSessions ?? 0,
           totalGames: stat?.totalGames ?? 0,
+          noShowCount: noShowCounts.get(member.id) ?? 0,
           createdAt: member.createdAt.toISOString(),
         };
       })

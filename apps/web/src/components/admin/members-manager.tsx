@@ -294,6 +294,7 @@ export function MembersManagerModal({ onClose }: { onClose: () => void }) {
                     {member.isGuest ? '게스트' : (member.birthDate ?? '생년월일 없음')}
                   </span>
                   <span className="tabular ml-auto shrink-0 font-mono text-faint">
+                    {member.noShowCount > 0 && <span className="font-bold text-coral">노쇼 {member.noShowCount} · </span>}
                     출석 {member.totalSessions} · {member.totalGames}게임
                   </span>
                 </span>

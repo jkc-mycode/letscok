@@ -125,6 +125,7 @@ export interface IMemberSummary extends IMember {
   lastAttendedAt: string | null; // 마지막 출석 세션 날짜 (YYYY-MM-DD) — 없으면 미출석
   totalSessions: number;
   totalGames: number;
+  noShowCount: number; // 운영진이 적은 노쇼 횟수
   createdAt: string; // 등록 시각(ISO) — 최근 등록순 정렬
 }
 
@@ -502,6 +503,7 @@ export interface IHistoryMemberStats {
 export interface IHistoryMemberSessionPage {
   items: { sessionId: string; date: string; part: number | null; label: string | null; gamesPlayed: number }[]; // part·label은 IHistorySessionSummary와 같음
   total: number; // 전체 출석 수(더 불러올지 판단용)
+  noShows: { sessionId: string; date: string; part: number | null; label: string | null }[]; // 노쇼한 모임 전부, 최신순 — 몇 건 안 돼 쪽마다 통째로 준다
   page: number;
   limit: number;
 }

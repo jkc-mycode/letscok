@@ -565,11 +565,25 @@ describe('getMemberSessions', () => {
     expect(second.items.map((item) => item.date)).toEqual(['2026-01-01']);
   });
 
+  it('노쇼한 모임은 쪽과 상관없이 최신순으로 전부 준다', async () => {
+    const me = await seedMember('본인');
+    const [older, newer] = await Promise.all(['2026-01-01', '2026-01-08'].map((date) => seedClosedSession(date)));
+    await service.addNoShow(older.id, me.id);
+    await service.addNoShow(newer.id, me.id);
+
+    const page = await service.getMemberSessions(me.id, 2, 10);
+    expect(page.items).toEqual([]);
+    expect(page.noShows).toEqual([
+      { sessionId: newer.id, date: '2026-01-08', part: null, label: null },
+      { sessionId: older.id, date: '2026-01-01', part: null, label: null },
+    ]);
+  });
+
   it('없는 모임원은 404, 출석 없는 모임원은 빈 목록', async () => {
     await expect(service.getMemberSessions('none', 1, 50)).rejects.toThrow(NotFoundException);
 
     const newbie = await seedMember('새싹');
-    expect(await service.getMemberSessions(newbie.id, 1, 50)).toEqual({ items: [], total: 0, page: 1, limit: 50 });
+    expect(await service.getMemberSessions(newbie.id, 1, 50)).toEqual({ items: [], total: 0, noShows: [], page: 1, limit: 50 });
   });
 });
 

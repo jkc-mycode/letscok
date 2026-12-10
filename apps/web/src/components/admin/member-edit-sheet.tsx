@@ -107,6 +107,7 @@ export function MemberEditSheet({
       >
         <span className="min-w-0 truncate">
           출석 {member.totalSessions}회 · {member.totalGames}게임 · 최근 {formatLastAttended(member.lastAttendedAt)}
+          {member.noShowCount > 0 && <span className="font-bold text-coral"> · 노쇼 {member.noShowCount}회</span>}
         </span>
         <span className="ml-auto shrink-0 font-bold text-court">이력 ›</span>
       </button>
