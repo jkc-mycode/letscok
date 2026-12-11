@@ -91,8 +91,11 @@ function WaiverToggle({
 // 확인 전에는 게임 배정이 막히므로 선택 체크박스는 없다
 // 콕 면제권 이름 — 관제판 줄과 [⋯] 시트가 같이 쓴다
 export const WAIVER_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제권', ONE: '1개 면제권', WAIT: '대기 면제권' };
-// 여러 장일 때 구분하는 이름 — "생일 하루 면제권". 서버가 옛 버전이라 이유가 없으면 종류만
-export const waiverName = (waiver: ISessionWaiver) => `${waiver.reason ? `${REASON_LABEL[waiver.reason]} ` : ''}${WAIVER_LABEL[waiver.kind]}`;
+// 실물 쿠폰으로 준 면제권은 번호를 붙인다 — 받은 쿠폰의 번호와 맞춰 보고 누른다
+const withCouponNo = (label: string, waiver: ISessionWaiver) => (waiver.couponNo ? `${label} ${waiver.couponNo}` : label);
+// 여러 장일 때 구분하는 이름 — "생일 하루 면제권", "자체 대회 1개 면제권 SC-004". 서버가 옛 버전이라 이유가 없으면 종류만
+export const waiverName = (waiver: ISessionWaiver) =>
+  withCouponNo(`${waiver.reason ? `${REASON_LABEL[waiver.reason]} ` : ''}${WAIVER_LABEL[waiver.kind]}`, waiver);
 
 export function ShuttleRow({
   attendance,
@@ -130,7 +133,14 @@ export function ShuttleRow({
           {usedCount > 0 ? `면제권 ${usedCount}장 사용 ✓` : `면제권 ${waivers.length}장`}
         </button>
       )}
-      {!several && waiver && <WaiverToggle waiver={waiver} onWaiver={onWaiver} usedLabel="면제권 사용 ✓" idleLabel={WAIVER_LABEL[waiver.kind]} />}
+      {!several && waiver && (
+        <WaiverToggle
+          waiver={waiver}
+          onWaiver={onWaiver}
+          usedLabel={`${waiver.couponNo ?? '면제권'} 사용 ✓`}
+          idleLabel={withCouponNo(WAIVER_LABEL[waiver.kind], waiver)}
+        />
+      )}
       {/* 사전 체크인 취소 — 개인 사정·노쇼 등으로 못 오게 된 사람을 출석 기록 없이 제거 (퇴장과 다름) */}
       {/* 출석 취소(노쇼) 2탭 확인 — 콕 확인 바로 옆이라 오탭 한 번에 지워지면 안 된다 */}
       <ConfirmButton

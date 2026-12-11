@@ -214,6 +214,7 @@ export function MemberWaivers({ memberId }: { memberId: string }) {
               }`}
             >
               {KIND_LABEL[waiver.kind]}
+              {waiver.couponNo && <span className="tabular ml-1">{waiver.couponNo}</span>}
             </span>
             <span className="shrink-0 text-caption whitespace-nowrap text-dim">{REASON_LABEL[waiver.reason]}</span>
             <span className="tabular shrink-0 text-caption whitespace-nowrap text-faint">{period(waiver)}</span>
