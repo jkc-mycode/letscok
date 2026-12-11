@@ -167,7 +167,10 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
                 className="flex h-14 w-full items-center gap-3 rounded-xl border border-line bg-panel px-4 text-left transition-colors hover:bg-panel2 disabled:opacity-60"
               >
                 {name}
-                <span className="ml-auto text-sm font-bold text-dim">{busyId === participant.id ? '기록하는 중...' : '체크인'}</span>
+                {/* 줄 전체가 눌리지만 글자만 있으면 버튼인 줄 모른다 — 누르는 곳이 보이게 버튼 모양으로 */}
+                <span className="ml-auto flex h-9 shrink-0 items-center rounded-lg bg-court px-4 text-sm font-bold text-bg">
+                  {busyId === participant.id ? '기록하는 중...' : '체크인'}
+                </span>
               </button>
             </li>
           );
