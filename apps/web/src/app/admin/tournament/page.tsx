@@ -274,6 +274,17 @@ function Summary({ detail, onChange }: { detail: ITournamentDetail; onChange: (n
           : `경기 ${matches.length}건${tournament.status === TournamentStatus.DRAFT ? '' : ` 중 ${done}건 끝남`}, 참가자 ${participants.length}명 (청팀 ${count(TournamentTeam.BLUE)}명, 백팀 ${count(TournamentTeam.WHITE)}명), 코트 ${tournament.courtCount}개`}
       </p>
       {error && <p className="mt-1 text-sm text-coral">{error}</p>}
+      {/* 전광판 — 운영석 모니터에 띄우는 화면. 이 화면은 그대로 두고 새 탭만 모니터로 옮긴다 */}
+      {tournament.status !== TournamentStatus.DRAFT && (
+        <a
+          href="/m/tournament/board"
+          target="_blank"
+          rel="noopener"
+          className="mt-3 inline-flex h-10 items-center self-start rounded-lg border border-line px-4 text-sm font-bold text-dim"
+        >
+          전광판 열기
+        </a>
+      )}
       {tournament.status !== TournamentStatus.DRAFT && done > 0 && <SheetCopy matches={matches} />}
       {tournament.status === TournamentStatus.DRAFT && matches.length > 0 && (
         <ConfirmButton
