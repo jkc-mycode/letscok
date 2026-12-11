@@ -156,7 +156,7 @@ export function TournamentBoard({ detail, onChange }: { detail: ITournamentDetai
           const current = playing.find((m) => m.courtNo === courtNo);
           const next = queued.find((m) => m.courtNo === courtNo);
           return (
-            <div key={courtNo} className={`flex min-h-[9.25rem] flex-col gap-2 rounded-2xl p-4 ${current ? 'bg-court/10' : 'bg-panel'}`}>
+            <div key={courtNo} className={`flex min-h-[9.25rem] flex-col gap-2 rounded-2xl border p-4 ${current ? 'border-court/30 bg-court/10' : 'border-line bg-panel'}`}>
               <div className="flex items-center gap-2">
                 <h3 className="text-body font-bold">{courtNo}코트</h3>
                 <span className={`text-caption font-bold ${current ? 'text-court' : 'text-faint'}`}>
@@ -205,7 +205,7 @@ export function TournamentBoard({ detail, onChange }: { detail: ITournamentDetai
         {queued.length === 0 && <p className="text-sm text-faint">대기 중인 경기가 없어요</p>}
         <ul className="flex flex-col gap-2">
           {queued.map((match, index) => (
-            <li key={match.id} className="flex flex-col gap-2 rounded-xl bg-panel p-3">
+            <li key={match.id} className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
               <MatchNames match={match} showCourt />
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -268,7 +268,7 @@ export function TournamentBoard({ detail, onChange }: { detail: ITournamentDetai
         {finished.length === 0 && <p className="text-sm text-faint">아직 끝난 경기가 없어요</p>}
         <ul className="flex flex-col gap-2">
           {finished.map((match) => (
-            <li key={match.id} className="flex flex-col gap-2 rounded-xl bg-panel p-3">
+            <li key={match.id} className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
               <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <MatchNames match={match} />

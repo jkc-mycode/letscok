@@ -68,7 +68,7 @@ export function TournamentRaffle({ detail, onChange }: { detail: ITournamentDeta
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-2 rounded-2xl bg-panel p-5">
+      <div className="flex flex-wrap items-baseline gap-2 rounded-2xl border border-line bg-panel p-5">
         <span className="text-display font-bold tabular-nums text-court">{drawn.length}</span>
         <span className="text-body text-dim">/ {prizes.length}개 당첨 기록</span>
         <span className="text-caption text-faint">추첨권 {issued}장 나감</span>
@@ -87,7 +87,7 @@ export function TournamentRaffle({ detail, onChange }: { detail: ITournamentDeta
           const holder = draftNo === null ? null : holderOf(draftNo);
           const won = prize.participantId !== null;
           return (
-            <li key={prize.id} className={`flex flex-wrap items-center gap-2 rounded-xl px-4 py-3 ${won ? 'bg-court/10' : 'bg-panel'}`}>
+            <li key={prize.id} className={`flex flex-wrap items-center gap-2 rounded-xl border px-4 py-3 ${won ? 'border-court/30 bg-court/10' : 'border-line bg-panel'}`}>
               <span className="w-6 shrink-0 text-center text-sm tabular-nums text-dim">{index + 1}</span>
               <span className="min-w-0 flex-1 text-body font-bold">{prize.name}</span>
               {won ? (
@@ -138,7 +138,7 @@ export function TournamentRaffle({ detail, onChange }: { detail: ITournamentDeta
           );
         })}
       </ul>
-      <div className="flex flex-col gap-2 rounded-2xl bg-panel p-4">
+      <div className="flex flex-col gap-2 rounded-2xl border border-line bg-panel p-4">
         <h2 className="text-body font-bold">상품 등록</h2>
         <p className="text-caption text-dim">한 줄에 상품 하나씩 적어 주세요. 같은 상품이 여러 개면 그 수만큼 줄을 적어요.</p>
         <textarea

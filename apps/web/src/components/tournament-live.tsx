@@ -75,7 +75,7 @@ export function TournamentScoreboard({
     </div>
   );
   return (
-    <section className={`flex flex-col gap-3 rounded-2xl bg-panel p-5 ${final ? 'border border-court/40' : ''}`}>
+    <section className={`flex flex-col gap-3 rounded-2xl border bg-panel p-5 ${final ? 'border-court/40' : 'border-line'}`}>
       {final && (
         <div className="flex flex-col items-center gap-1 text-center">
           <span className="text-caption font-bold text-court">최종 결과</span>
@@ -117,7 +117,7 @@ export function TournamentCourts({ detail }: { detail: ITournamentDetail }) {
         const next = queued.find((m) => m.courtNo === courtNo);
         const match = current ?? next;
         return (
-          <li key={courtNo} className={`flex flex-col gap-1 rounded-xl p-3 ${current ? 'bg-court/10' : 'bg-panel'}`}>
+          <li key={courtNo} className={`flex flex-col gap-1 rounded-xl border p-3 ${current ? 'border-court/30 bg-court/10' : 'border-line bg-panel'}`}>
             <div className="flex items-center gap-2">
               <span className="text-body font-bold">{courtNo}코트</span>
               <span className={`text-caption font-bold ${current ? 'text-court' : 'text-faint'}`}>
@@ -160,7 +160,7 @@ export function TournamentBracket({ detail, wide = false, mineId }: { detail: IT
   return (
     <div className={`flex flex-col gap-3 ${wide ? 'lg:grid lg:grid-cols-2 lg:items-start' : ''}`}>
       {rounds.map((round) => (
-        <div key={round} className="rounded-xl bg-panel p-3">
+        <div key={round} className="rounded-xl border border-line bg-panel p-3">
           <p className="text-caption font-bold text-dim">{round}라운드</p>
           <ul className="mt-1 flex flex-col">
             {detail.matches
@@ -191,11 +191,11 @@ export function TournamentRecord({ detail, mineId }: { detail: ITournamentDetail
     { title: '다음 경기', matches: closed ? [] : next },
     { title: '끝난 경기', matches: finished },
   ].filter((group) => group.matches.length > 0);
-  if (groups.length === 0) return <p className="rounded-xl bg-panel p-3 text-sm text-faint">아직 경기가 없어요</p>;
+  if (groups.length === 0) return <p className="rounded-xl border border-line bg-panel p-3 text-sm text-faint">아직 경기가 없어요</p>;
   return (
     <div className="flex flex-col gap-3">
       {groups.map(({ title, matches }) => (
-        <div key={title} className="rounded-xl bg-panel p-3">
+        <div key={title} className="rounded-xl border border-line bg-panel p-3">
           <p className="text-caption font-bold text-dim">{title}</p>
           <ul className="mt-1 flex flex-col">
             {matches.map((match) => (
@@ -237,7 +237,7 @@ export function TournamentScoreText({ match, size }: { match: ITournamentMatch; 
 export function TournamentRanking({ standings }: { standings: ITournamentStandings }) {
   const rows = tournamentRankRows(standings);
   return (
-    <ul className="flex flex-col rounded-xl bg-panel px-3">
+    <ul className="flex flex-col rounded-xl border border-line bg-panel px-3">
       {rows.map(({ player, rank, tied }) => (
         <li key={player.participantId} className="flex items-center gap-3 border-t border-line py-2 first:border-t-0">
           <span className="w-6 shrink-0 text-center text-sm tabular-nums text-dim">{tied ? '' : rank}</span>
@@ -289,7 +289,7 @@ function MyMatches({
     }
     const shown = detail.participants.filter((p) => matchesName(p.name, query.trim()));
     return (
-      <section className="flex flex-col gap-2 rounded-2xl bg-panel p-4">
+      <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel p-4">
         <div className="flex items-center">
           <h2 className="text-body font-bold">내 이름을 골라 주세요</h2>
           <button onClick={() => setPicking(false)} className="ml-auto text-sm text-dim">
@@ -372,7 +372,7 @@ function MyMatches({
   };
 
   return (
-    <section className="flex flex-col gap-2 rounded-2xl bg-panel p-4">
+    <section className="flex flex-col gap-2 rounded-2xl border border-line bg-panel p-4">
       <div className="flex items-baseline gap-2">
         <h2 className="text-body font-bold">
           <span className={blue ? 'text-sky' : ''}>{me.name}</span> 님의 경기

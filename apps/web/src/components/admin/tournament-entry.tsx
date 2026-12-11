@@ -62,7 +62,7 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex items-baseline gap-2 rounded-2xl bg-panel p-5">
+      <div className="flex items-baseline gap-2 rounded-2xl border border-line bg-panel p-5">
         <span className="text-display font-bold tabular-nums text-court">{entered}</span>
         <span className="text-body text-dim">/ {participants.length}명 입장</span>
         <span className="ml-auto text-caption text-faint">누르면 추첨 번호가 나와요. 웰컴 키트, 타월과 그 번호의 추첨권을 건네 주세요</span>
@@ -96,7 +96,7 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
             </>
           );
           return done ? (
-            <li key={participant.id} className="flex min-h-14 flex-wrap items-center gap-3 rounded-xl bg-court/10 px-4 py-2">
+            <li key={participant.id} className="flex min-h-14 flex-wrap items-center gap-3 rounded-xl border border-court/30 bg-court/10 px-4 py-2">
               {name}
               {numbering?.id === participant.id ? (
                 <span className="ml-auto flex items-center gap-2">
@@ -146,7 +146,7 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
               <button
                 onClick={() => void setEntry(participant, true)}
                 disabled={busyId !== null}
-                className="flex h-14 w-full items-center gap-3 rounded-xl bg-panel px-4 text-left transition-colors hover:bg-panel2 disabled:opacity-60"
+                className="flex h-14 w-full items-center gap-3 rounded-xl border border-line bg-panel px-4 text-left transition-colors hover:bg-panel2 disabled:opacity-60"
               >
                 {name}
                 <span className="ml-auto text-sm font-bold text-dim">{busyId === participant.id ? '기록하는 중...' : '체크인'}</span>

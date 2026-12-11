@@ -181,7 +181,7 @@ function CreateForm({ onCreated }: { onCreated: (tournament: ITournament) => voi
   };
 
   return (
-    <section className="flex flex-col gap-3 rounded-2xl bg-panel p-5">
+    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-5">
       <h2 className="text-body font-bold">대회 만들기</h2>
       <p className="text-sm text-dim">준비 중인 대회가 없어요. 대회를 만들면 대진표를 붙여 넣을 수 있어요.</p>
       <input
@@ -256,7 +256,7 @@ function Summary({ detail, onChange }: { detail: ITournamentDetail; onChange: (n
   const path = `/tournaments/${tournament.id}`;
 
   return (
-    <section className="flex flex-col gap-1 rounded-2xl bg-panel p-5">
+    <section className="flex flex-col gap-1 rounded-2xl border border-line bg-panel p-5">
       <div className="flex items-center gap-2">
         <h2 className="text-heading font-bold">{tournament.name}</h2>
         <span className="rounded-md bg-court/10 px-2 py-0.5 text-caption font-bold text-court">
@@ -512,7 +512,7 @@ function BracketImport({ detail, onImported }: { detail: ITournamentDetail; onIm
   }
 
   return (
-    <section className="flex flex-col gap-3 rounded-2xl bg-panel p-5">
+    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-5">
       <h2 className="text-body font-bold">대진표 가져오기</h2>
       <p className="text-sm text-dim">
         시트 대진표 탭에서 번호 칸부터 백팀 선수2 칸까지 끌어서 복사한 뒤 아래에 붙여 넣어 주세요. 제목 줄이나 스코어 칸이
