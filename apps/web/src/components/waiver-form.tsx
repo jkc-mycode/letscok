@@ -1,6 +1,6 @@
 'use client';
 
-import { ISaveShuttleWaiverDto, IShuttleWaiver, ShuttleWaiverKind, ShuttleWaiverReason } from '@letscok/shared-types';
+import { ISaveShuttleWaiverDto, IShuttleWaiver, ShuttleWaiverKind, ShuttleWaiverReason, WAIVER_COUPON_NO_MAX, WAIVER_COUPON_PREFIX } from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmButton } from '@/components/confirm-button';
 import { api, ApiError } from '@/lib/api';
@@ -16,7 +16,7 @@ export const REASON_LABEL: Record<ShuttleWaiverReason, string> = {
 
 // 직접 줄 때 고르는 순서 — 이달의 출석은 공지에서 발급하는 것이 보통이라 맨 뒤
 const REASONS: ShuttleWaiverReason[] = ['TOURNAMENT', 'BIRTHDAY', 'ETC', 'ATTENDANCE'];
-const KINDS: ShuttleWaiverKind[] = ['ONE', 'FULL'];
+const KINDS: ShuttleWaiverKind[] = ['ONE', 'FULL', 'WAIT'];
 
 // "12/20~1/31" — 사용 기간을 줄 안에 짧게
 export function waiverPeriodLabel({ validFrom, validUntil }: { validFrom: string; validUntil: string }): string {
@@ -24,16 +24,22 @@ export function waiverPeriodLabel({ validFrom, validUntil }: { validFrom: string
   return `${short(validFrom)}~${short(validUntil)}`;
 }
 
-// 직접 줄 때의 기본값 — 자체 대회 상품, 오늘부터 다음 달 말까지
+// 직접 줄 때의 기본값 — 자체 대회 상품, 오늘부터 한 달(다음 달 같은 날, 그 날이 없는 달은 말일)
 export function defaultWaiver(today: string): ISaveShuttleWaiverDto {
-  const [year, month] = today.split('-').map(Number);
+  const [year, month, day] = today.split('-').map(Number);
   const next = shiftMonth({ year, month }, 1);
   return {
     kind: ShuttleWaiverKind.ONE,
     reason: ShuttleWaiverReason.TOURNAMENT,
     validFrom: today,
-    validUntil: dayKey(next.year, next.month, new Date(next.year, next.month, 0).getDate()),
+    validUntil: dayKey(next.year, next.month, Math.min(day, new Date(next.year, next.month, 0).getDate())),
   };
+}
+
+// "SC-004" — 종류에 맞는 앞 글자와 세 자리 숫자. 쿠폰이 없는 종류이거나 숫자를 비우면 null
+function couponNoOf(kind: ShuttleWaiverKind, digits: string): string | null {
+  const prefix = WAIVER_COUPON_PREFIX[kind];
+  return prefix && digits ? `${prefix}-${digits.padStart(3, '0')}` : null;
 }
 
 const chipCls = (on: boolean) =>
@@ -56,16 +62,27 @@ export function WaiverForm({
   onCancel: () => void;
 }) {
   const [value, setValue] = useState(initial);
+  // 쿠폰 번호는 숫자만 받는다 — 앞 글자는 종류가 정하므로 종류를 바꿔도 숫자는 그대로 둔다
+  const [digits, setDigits] = useState(() => String(Number(initial.couponNo?.split('-')[1] ?? 0) || ''));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reversed = value.validFrom > value.validUntil;
-  const blocked = disabledReason ?? (!value.validFrom || !value.validUntil ? '사용 기간을 골라주세요' : reversed ? '첫날이 끝날보다 늦어요' : null);
+  const prefix = WAIVER_COUPON_PREFIX[value.kind];
+  const blocked =
+    disabledReason ??
+    (!value.validFrom || !value.validUntil
+      ? '사용 기간을 골라주세요'
+      : reversed
+        ? '첫날이 끝날보다 늦어요'
+        : value.kind === ShuttleWaiverKind.WAIT && !digits // 대기 면제는 실물 쿠폰으로만 준다
+          ? '쿠폰 번호를 넣어주세요'
+          : null);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(value);
+      await onSubmit({ ...value, couponNo: couponNoOf(value.kind, digits) });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '저장하지 못했습니다.');
     } finally {
@@ -91,6 +108,25 @@ export function WaiverForm({
           </button>
         ))}
       </div>
+      {prefix && (
+        <div className="flex items-center gap-1.5">
+          <span className="w-9 shrink-0 text-caption text-dim">쿠폰</span>
+          <span className="tabular shrink-0 text-sm font-bold text-dim">{prefix}-</span>
+          <input
+            inputMode="numeric"
+            autoComplete="off"
+            aria-label="쿠폰 번호"
+            value={digits}
+            onChange={(e) => {
+              const next = e.target.value.replace(/\D/g, '').replace(/^0+/, '');
+              if (Number(next) <= WAIVER_COUPON_NO_MAX) setDigits(next);
+            }}
+            placeholder="번호"
+            className="tabular h-10 w-20 shrink-0 rounded-lg border border-line bg-panel px-2 text-sm outline-none placeholder:text-faint focus:border-court"
+          />
+          {value.kind !== ShuttleWaiverKind.WAIT && <span className="min-w-0 text-caption text-faint">쿠폰 없이 주면 비워요</span>}
+        </div>
+      )}
       <div className="flex items-center gap-1.5">
         <span className="w-9 shrink-0 text-caption text-dim">기간</span>
         <input
@@ -205,7 +241,7 @@ export function MemberWaivers({ memberId }: { memberId: string }) {
             {editing === waiver.id && (
               <div className="w-full border-t border-line pt-2.5">
                 <WaiverForm
-                  initial={{ kind: waiver.kind, reason: waiver.reason, validFrom: waiver.validFrom, validUntil: waiver.validUntil }}
+                  initial={{ kind: waiver.kind, reason: waiver.reason, validFrom: waiver.validFrom, validUntil: waiver.validUntil, couponNo: waiver.couponNo }}
                   submitLabel="저장"
                   onSubmit={(value) => update(waiver.id, value)}
                   onCancel={() => setEditing(null)}

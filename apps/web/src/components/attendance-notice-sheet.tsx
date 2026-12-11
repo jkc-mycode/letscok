@@ -391,7 +391,7 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   };
   const onGranted = (waiver: IShuttleWaiver) => {
     if (waiver.validFrom <= monthLast && waiver.validUntil >= monthFirst) setWaivers((prev) => (prev ? [...prev, waiver] : prev));
-    setGranted(`${waiver.name} 님에게 ${REASON_LABEL[waiver.reason]} ${KIND_LABEL[waiver.kind]}(${waiverPeriodLabel(waiver)})를 주었어요`);
+    setGranted(`${waiver.name} 님에게 ${REASON_LABEL[waiver.reason]} ${KIND_LABEL[waiver.kind]}${waiver.couponNo ? ` ${waiver.couponNo}` : ''}(${waiverPeriodLabel(waiver)})를 주었어요`);
     setGranting(false);
   };
   const openDays = async (waiver: IShuttleWaiver) => {
