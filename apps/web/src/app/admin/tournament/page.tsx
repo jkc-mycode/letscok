@@ -21,6 +21,7 @@ import { AdminGate } from '@/components/admin-gate';
 import { TOURNAMENT_TYPE_LABEL as TYPE_LABEL, TournamentBoard } from '@/components/admin/tournament-board';
 import { TournamentEntry } from '@/components/admin/tournament-entry';
 import { TournamentRaffle } from '@/components/admin/tournament-raffle';
+import { WaiverListSheet } from '@/components/attendance-notice-sheet';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Sheet } from '@/components/sheet';
 import { TournamentBracket, TournamentRanking, TournamentScoreboard } from '@/components/tournament-live';
@@ -237,6 +238,7 @@ function Summary({ detail, onChange }: { detail: ITournamentDetail; onChange: (n
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [waiversOpen, setWaiversOpen] = useState(false);
   // 경기 상태가 바뀌면 앞서 띄운 안내("진행 중인 경기가 있어요")는 더 맞지 않는다
   useEffect(() => setError(null), [detail]);
   const count = (team: TournamentTeam) => participants.filter((p) => p.team === team).length;
@@ -287,6 +289,10 @@ function Summary({ detail, onChange }: { detail: ITournamentDetail; onChange: (n
           >
             전광판 열기
           </a>
+          {/* 미니게임 상품으로 면제권을 줄 때 — 랭킹 화면까지 가지 않고 여기서 바로 준다 */}
+          <button onClick={() => setWaiversOpen(true)} className="h-10 rounded-lg border border-line px-4 text-sm font-bold text-dim">
+            면제권 주기
+          </button>
           {done > 0 && <SheetCopy matches={matches} />}
           {tournament.status === TournamentStatus.OPEN && (
             <ConfirmButton
@@ -300,6 +306,7 @@ function Summary({ detail, onChange }: { detail: ITournamentDetail; onChange: (n
           )}
         </div>
       )}
+      {waiversOpen && <WaiverListSheet onClose={() => setWaiversOpen(false)} />}
       {tournament.status === TournamentStatus.DRAFT && matches.length > 0 && (
         <ConfirmButton
           label="대회 시작"
