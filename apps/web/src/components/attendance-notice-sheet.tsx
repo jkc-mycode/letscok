@@ -285,6 +285,7 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
 }
 
 // 면제권 직접 주기 — 받을 사람을 이름으로 찾아 고르고, 이유·종류·사용 기간을 정한다(대회 상품 등 공지 명단 밖에서 주는 경우)
+// 주고 나서도 열어 둔다 — 대회 미니게임처럼 여러 사람에게 연달아 줄 때 받을 사람과 쿠폰 번호만 새로 넣는다
 function WaiverGrantPanel({ today, onGranted, onClose }: { today: string; onGranted: (waiver: IShuttleWaiver) => void; onClose: () => void }) {
   const [query, setQuery] = useState('');
   const [member, setMember] = useState<IMember | null>(null);
@@ -292,6 +293,8 @@ function WaiverGrantPanel({ today, onGranted, onClose }: { today: string; onGran
   const grant = async (value: ISaveShuttleWaiverDto) => {
     if (!member) return;
     onGranted(await api<IShuttleWaiver>('/waivers', { method: 'POST', admin: true, body: { memberId: member.id, ...value } }));
+    setMember(null);
+    setQuery('');
   };
 
   return (
@@ -308,6 +311,7 @@ function WaiverGrantPanel({ today, onGranted, onClose }: { today: string; onGran
       ) : (
         <>
           <ClearableInput
+            autoFocus
             autoComplete="off"
             enterKeyHint="search"
             aria-label="받을 사람 이름 검색"
@@ -336,6 +340,7 @@ function WaiverGrantPanel({ today, onGranted, onClose }: { today: string; onGran
       <WaiverForm
         initial={defaultWaiver(today)}
         submitLabel="면제권 주기"
+        cancelLabel="닫기"
         disabledReason={member ? null : '받을 사람을 골라주세요'}
         onSubmit={grant}
         onCancel={onClose}
@@ -392,7 +397,6 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   const onGranted = (waiver: IShuttleWaiver) => {
     if (waiver.validFrom <= monthLast && waiver.validUntil >= monthFirst) setWaivers((prev) => (prev ? [...prev, waiver] : prev));
     setGranted(`${waiver.name} 님에게 ${REASON_LABEL[waiver.reason]} ${KIND_LABEL[waiver.kind]}${waiver.couponNo ? ` ${waiver.couponNo}` : ''}(${waiverPeriodLabel(waiver)})를 주었어요`);
-    setGranting(false);
   };
   const openDays = async (waiver: IShuttleWaiver) => {
     setCancelError(null);

@@ -47,16 +47,18 @@ const chipCls = (on: boolean) =>
 const DATE_CLS = 'h-10 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 text-sm outline-none focus:border-court';
 
 // 면제권 한 장의 내용(이유·종류·사용 기간)을 고르는 폼 — 현황 팝업의 직접 주기와 모임원 상세의 주기·고치기 공용
-// 저장 실패 문구는 여기서 보여 준다. disabledReason 이 있으면 저장을 막고 그 이유를 버튼에 적는다(받을 사람을 아직 안 고른 경우)
+// 저장에 성공해도 폼은 남는다(닫는 것은 부르는 쪽) — 실패 문구는 여기서 보여 준다. disabledReason 이 있으면 저장을 막고 그 이유를 버튼에 적는다(받을 사람을 아직 안 고른 경우)
 export function WaiverForm({
   initial,
   submitLabel,
+  cancelLabel = '취소',
   disabledReason,
   onSubmit,
   onCancel,
 }: {
   initial: ISaveShuttleWaiverDto;
   submitLabel: string;
+  cancelLabel?: string;
   disabledReason?: string | null;
   onSubmit: (value: ISaveShuttleWaiverDto) => Promise<void>;
   onCancel: () => void;
@@ -83,6 +85,7 @@ export function WaiverForm({
     setError(null);
     try {
       await onSubmit({ ...value, couponNo: couponNoOf(value.kind, digits) });
+      setDigits(''); // 연달아 줄 때 이유·종류·기간은 그대로 두고 번호만 비운다(쿠폰마다 번호가 다르다)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '저장하지 못했습니다.');
     } finally {
@@ -148,7 +151,7 @@ export function WaiverForm({
       {error && <p className="text-caption text-coral">{error}</p>}
       <div className="flex gap-2">
         <button onClick={onCancel} className="tap h-11 shrink-0 rounded-xl border border-line px-4 text-sm text-dim">
-          취소
+          {cancelLabel}
         </button>
         <button
           onClick={() => void submit()}
