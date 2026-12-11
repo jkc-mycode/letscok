@@ -90,7 +90,7 @@ function WaiverToggle({
 // 콕 확인 대기 행 — [콕 확인] 버튼만 누른다 (행 전체를 버튼으로 두면 스크롤하다 스친 행이 확인돼 버린다)
 // 확인 전에는 게임 배정이 막히므로 선택 체크박스는 없다
 // 콕 면제권 이름 — 관제판 줄과 [⋯] 시트가 같이 쓴다
-export const WAIVER_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제권', ONE: '1개 면제권' };
+export const WAIVER_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제권', ONE: '1개 면제권', WAIT: '대기 면제권' };
 // 여러 장일 때 구분하는 이름 — "생일 하루 면제권". 서버가 옛 버전이라 이유가 없으면 종류만
 export const waiverName = (waiver: ISessionWaiver) => `${waiver.reason ? `${REASON_LABEL[waiver.reason]} ` : ''}${WAIVER_LABEL[waiver.kind]}`;
 

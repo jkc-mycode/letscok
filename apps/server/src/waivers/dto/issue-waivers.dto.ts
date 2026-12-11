@@ -6,7 +6,7 @@ import {
   ShuttleWaiverReason,
 } from '@letscok/shared-types';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEnum, IsString, Matches, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -46,6 +46,10 @@ export class SaveWaiverDto implements ISaveShuttleWaiverDto {
 
   @Matches(DAY, { message: '날짜는 2026-12-01 형식으로 보내주세요.' })
   validUntil: string;
+
+  @IsOptional()
+  @Matches(/^[A-Z]{2}-\d{3}$/, { message: '쿠폰 번호는 SC-004 형식으로 보내주세요.' })
+  couponNo?: string | null;
 }
 
 export class GrantWaiverDto extends SaveWaiverDto implements IGrantShuttleWaiverDto {

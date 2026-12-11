@@ -270,6 +270,68 @@ describe('forSession', () => {
   });
 });
 
+describe('쿠폰 번호', () => {
+  const TODAY = new Date('2026-12-12');
+  const COUPON = { kind: 'ONE', reason: 'TOURNAMENT', validFrom: '2026-12-12', validUntil: '2027-01-12', couponNo: 'SC-001' } as const;
+
+  it('한 사람이 같은 날 번호가 다른 쿠폰을 여러 장 받을 수 있고, 목록과 관제판에 번호가 실린다', async () => {
+    const member = await seedMember('가람');
+
+    await service.grant({ memberId: member.id, ...COUPON }, TODAY);
+    await service.grant({ memberId: member.id, ...COUPON, couponNo: 'SC-002' }, TODAY);
+    await service.grant({ memberId: member.id, ...COUPON, kind: 'WAIT', couponNo: 'WT-001' }, TODAY);
+
+    expect((await service.listOfMember(member.id)).map((w) => w.couponNo).sort()).toEqual(['SC-001', 'SC-002', 'WT-001']);
+    const attendance = await seedAttendance(member.id, '2026-12-19');
+    expect((await service.forSession(attendance.sessionId)).map((w) => [w.kind, w.couponNo]).sort()).toEqual([
+      ['ONE', 'SC-001'],
+      ['ONE', 'SC-002'],
+      ['WAIT', 'WT-001'],
+    ]);
+  });
+
+  it('누가 가지고 있는 번호는 다른 사람에게 줄 수 없고, 쓰거나 기간이 지나면 다시 줄 수 있다', async () => {
+    const first = await seedMember('가람');
+    const second = await seedMember('나래');
+    const third = await seedMember('다온');
+    const held = await service.grant({ memberId: first.id, ...COUPON }, TODAY);
+
+    await expect(service.grant({ memberId: second.id, ...COUPON }, TODAY)).rejects.toThrow('SC-001 쿠폰은 지금 가람 님이 가지고 있습니다.');
+
+    await service.use((await seedAttendance(first.id, '2026-12-19')).id, held.id);
+    const regranted = await service.grant({ memberId: second.id, ...COUPON, validFrom: '2026-12-19', validUntil: '2027-01-19' }, new Date('2026-12-19'));
+    expect(regranted).toMatchObject({ name: '나래', couponNo: 'SC-001', usedDate: null });
+
+    await expect(service.grant({ memberId: third.id, ...COUPON, validFrom: '2027-01-19' , validUntil: '2027-02-19' }, new Date('2027-01-19'))).rejects.toThrow(ConflictException);
+    expect(
+      await service.grant({ memberId: third.id, ...COUPON, validFrom: '2027-01-20', validUntil: '2027-02-20' }, new Date('2027-01-20')),
+    ).toMatchObject({ name: '다온', couponNo: 'SC-001' });
+  });
+
+  it('다시 준 쿠폰은 앞사람의 사용을 취소할 수 없고, 고쳐서 남이 가진 번호로 바꿀 수도 없다', async () => {
+    const first = await seedMember('가람');
+    const second = await seedMember('나래');
+    const used = await service.grant({ memberId: first.id, ...COUPON }, TODAY);
+    const attendance = await seedAttendance(first.id, '2026-12-19');
+    await service.use(attendance.id, used.id);
+    await service.grant({ memberId: second.id, ...COUPON, validFrom: '2026-12-19' }, TODAY);
+    const other = await service.grant({ memberId: first.id, ...COUPON, couponNo: 'SC-002' }, TODAY);
+
+    await expect(service.cancelUse(attendance.id, used.id, TODAY)).rejects.toThrow('나래 님이 가지고');
+    expect((await service.listOfMember(first.id)).find((w) => w.id === used.id)?.usedDate).toBe('2026-12-19');
+    await expect(service.update(other.id, { ...COUPON, validFrom: '2026-12-13' }, TODAY)).rejects.toThrow('나래 님이 가지고');
+    expect(await service.update(other.id, { ...COUPON, couponNo: 'SC-003' }, TODAY)).toMatchObject({ couponNo: 'SC-003' });
+  });
+
+  it('번호의 앞 글자가 종류와 맞지 않으면 거절하고, 번호 없이 주면 null 로 나온다', async () => {
+    const member = await seedMember('가람');
+
+    await expect(service.grant({ memberId: member.id, ...COUPON, couponNo: 'WT-001' }, TODAY)).rejects.toThrow('종류가 맞지 않습니다');
+    await expect(service.grant({ memberId: member.id, ...COUPON, kind: 'FULL' }, TODAY)).rejects.toThrow('종류가 맞지 않습니다');
+    expect((await service.grant({ memberId: member.id, ...COUPON, couponNo: null }, TODAY)).couponNo).toBeNull();
+  });
+});
+
 describe('use · cancelUse', () => {
   it('사용 기간 안의 모임에서 쓰면 그날로 기록되고, 한 장을 두 번 쓸 수 없다', async () => {
     const member = await seedMember('가람');

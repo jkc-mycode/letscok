@@ -59,6 +59,7 @@ enum MemberRole {
 enum ShuttleWaiverKind {
   FULL // 그날 콕 전부 면제(MVP)
   ONE // 콕 1개 면제(다회 출석자)
+  WAIT // 소모임 참석 대기 1회 면제 — 실물 쿠폰(WT)으로만 준다
 }
 
 // 면제권을 받은 이유 — 이유가 다르면 같은 기간에 여러 장을 가질 수 있다
@@ -246,12 +247,16 @@ model ShuttleWaiver {
   validFrom        DateTime          @db.Date // 사용 기간 첫날
   validUntil       DateTime          @db.Date // 사용 기간 끝날(그날 포함) — 지나면 소멸
   usedAttendanceId String? // 쓴 날의 출석 — 한 출석에 여러 장을 쓸 수 있다(생일 면제와 대회 상품을 같은 날)
+  // 실물 쿠폰 번호("SC-004") — 쿠폰 없이 준 면제권은 빈 문자열(null 이면 아래 unique 가 번호 없는 면제권의 중복을 못 막는다)
+  // 쿠폰은 돌려받아 다른 사람에게 다시 주므로 같은 번호가 여러 줄에 남는다. 안 쓰고 기간도 안 지난 줄은 번호마다 하나뿐(서비스에서 검사)
+  couponNo         String            @default("")
   createdAt        DateTime          @default(now())
 
   member         Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
   usedAttendance Attendance? @relation(fields: [usedAttendanceId], references: [id], onDelete: SetNull)
 
-  @@unique([memberId, reason, validFrom]) // 같은 이유와 기간으로 다시 발급하면 새로 만들지 않고 종류만 고친다
+  @@unique([memberId, reason, validFrom, couponNo]) // 같은 이유와 기간으로 다시 발급하면 새로 만들지 않고 종류만 고친다. 쿠폰은 번호가 달라 한 사람이 같은 날 여러 장을 받을 수 있다
+  @@index([couponNo]) // 그 번호를 지금 누가 가지고 있나
   @@index([validFrom, validUntil]) // 오늘 쓸 수 있는 면제권 찾기(관제판)
   @@index([usedAttendanceId]) // 그 출석에 쓴 면제권 찾기(사용 취소·관제판)
   @@map("shuttle_waivers")

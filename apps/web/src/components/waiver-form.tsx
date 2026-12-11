@@ -6,7 +6,7 @@ import { ConfirmButton } from '@/components/confirm-button';
 import { api, ApiError } from '@/lib/api';
 import { dayKey, shiftMonth, todayKey } from '@/lib/calendar';
 
-export const KIND_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제', ONE: '1개 면제' };
+export const KIND_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제', ONE: '1개 면제', WAIT: '대기 면제' };
 export const REASON_LABEL: Record<ShuttleWaiverReason, string> = {
   ATTENDANCE: '이달의 출석',
   TOURNAMENT: '자체 대회',

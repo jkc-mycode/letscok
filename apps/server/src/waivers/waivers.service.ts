@@ -8,8 +8,11 @@ import {
   IWaiverUsableDay,
   ShuttleWaiverKind,
   ShuttleWaiverReason,
+  WAIVER_COUPON_PREFIX,
 } from '@letscok/shared-types';
+import { Prisma } from '../generated/prisma/client';
 import { toDateString, todayKst } from '../common/utils/date.util';
+import { lockKey } from '../common/utils/lock.util';
 import { nameTagsOf } from '../common/utils/member-stats';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -47,29 +50,36 @@ export class WaiversService {
   }
 
   // 한 장 직접 주기 — 대회 상품처럼 공지 명단 밖에서 주는 경우
-  async grant(dto: IGrantShuttleWaiverDto): Promise<IShuttleWaiver> {
+  async grant(dto: IGrantShuttleWaiverDto, today: Date = todayKst()): Promise<IShuttleWaiver> {
     const period = this.periodOf(dto);
+    const couponNo = this.couponOf(dto);
     const member = await this.prisma.member.findFirst({ where: { id: dto.memberId, deletedAt: null } });
     if (!member) throw new NotFoundException('모임원을 찾을 수 없습니다.');
-    await this.assertNoTwin(dto.memberId, dto.reason, period.validFrom);
-    const created = await this.prisma.shuttleWaiver.create({
-      data: { memberId: dto.memberId, kind: dto.kind, reason: dto.reason, ...period },
+    await this.assertNoTwin(dto.memberId, dto.reason, period.validFrom, couponNo);
+    const created = await this.prisma.$transaction(async (tx) => {
+      await this.assertCouponFree(tx, couponNo, today);
+      return tx.shuttleWaiver.create({ data: { memberId: dto.memberId, kind: dto.kind, reason: dto.reason, couponNo, ...period } });
     });
     await this.notifyOpenSessions();
     return this.one(created.id);
   }
 
   // 고치기 — 이미 쓴 면제권은 쓴 날이 새 기간 안에 있어야 한다(쓴 기록이 기간 밖에 남으면 안 된다)
-  async update(id: string, dto: ISaveShuttleWaiverDto): Promise<IShuttleWaiver> {
+  async update(id: string, dto: ISaveShuttleWaiverDto, today: Date = todayKst()): Promise<IShuttleWaiver> {
     const period = this.periodOf(dto);
+    const couponNo = this.couponOf(dto);
     const waiver = await this.prisma.shuttleWaiver.findUnique({ where: { id }, include: { usedAttendance: { include: { session: true } } } });
     if (!waiver) throw new NotFoundException('면제권을 찾을 수 없습니다.');
     const usedDay = waiver.usedAttendance?.session.date;
     if (usedDay && (usedDay < period.validFrom || usedDay > period.validUntil)) {
       throw new BadRequestException(`이미 쓴 날(${toDateString(usedDay)})이 사용 기간 안에 있어야 합니다.`);
     }
-    await this.assertNoTwin(waiver.memberId, dto.reason, period.validFrom, id);
-    await this.prisma.shuttleWaiver.update({ where: { id }, data: { kind: dto.kind, reason: dto.reason, ...period } });
+    await this.assertNoTwin(waiver.memberId, dto.reason, period.validFrom, couponNo, id);
+    await this.prisma.$transaction(async (tx) => {
+      // 이미 쓴 면제권은 지난 기록이라 그 번호를 지금 누가 가지고 있든 상관없다
+      if (!waiver.usedAttendanceId) await this.assertCouponFree(tx, couponNo, today, id);
+      await tx.shuttleWaiver.update({ where: { id }, data: { kind: dto.kind, reason: dto.reason, couponNo, ...period } });
+    });
     await this.notifyOpenSessions();
     return this.one(id);
   }
@@ -162,7 +172,14 @@ export class WaiversService {
     });
     return waivers.map((waiver) => {
       const attendanceId = attendanceOf.get(waiver.memberId) as string;
-      return { attendanceId, waiverId: waiver.id, kind: waiver.kind, reason: waiver.reason, used: waiver.usedAttendanceId === attendanceId };
+      return {
+        attendanceId,
+        waiverId: waiver.id,
+        kind: waiver.kind,
+        reason: waiver.reason,
+        couponNo: waiver.couponNo || null,
+        used: waiver.usedAttendanceId === attendanceId,
+      };
     });
   }
 
@@ -191,12 +208,15 @@ export class WaiversService {
   }
 
   // 사용 취소 — 잘못 누른 경우. waiverId 가 있으면 그 한 장만, 없으면 이 출석에 쓴 것 전부. 쓴 면제권이 없으면 그대로 끝낸다(더블탭 안전)
-  async cancelUse(attendanceId: string, waiverId?: string): Promise<void> {
+  // 쿠폰은 쓴 뒤 다른 사람에게 다시 주었을 수 있다 — 그러면 취소할 수 없다(한 번호를 두 사람이 가지게 된다)
+  async cancelUse(attendanceId: string, waiverId?: string, today: Date = todayKst()): Promise<void> {
     const attendance = await this.prisma.attendance.findUnique({ where: { id: attendanceId } });
     if (!attendance) throw new NotFoundException('출석 정보를 찾을 수 없습니다.');
-    const { count } = await this.prisma.shuttleWaiver.updateMany({
-      where: { id: waiverId, usedAttendanceId: attendanceId },
-      data: { usedAttendanceId: null },
+    const where = { id: waiverId, usedAttendanceId: attendanceId };
+    const count = await this.prisma.$transaction(async (tx) => {
+      const coupons = await tx.shuttleWaiver.findMany({ where: { ...where, couponNo: { not: '' } } });
+      for (const waiver of coupons) await this.assertCouponFree(tx, waiver.couponNo, today, waiver.id);
+      return (await tx.shuttleWaiver.updateMany({ where, data: { usedAttendanceId: null } })).count;
     });
     if (count > 0) this.realtime.notifyWaiversChanged(attendance.sessionId);
   }
@@ -224,9 +244,29 @@ export class WaiversService {
     return { validFrom, validUntil };
   }
 
-  // 같은 사람이 같은 이유와 시작일로 두 장을 갖지 못한다 — DB 제약에 걸리기 전에 알아들을 말로 거절
-  private async assertNoTwin(memberId: string, reason: ShuttleWaiverReason, validFrom: Date, exceptId?: string): Promise<void> {
-    const twin = await this.prisma.shuttleWaiver.findFirst({ where: { memberId, reason, validFrom, id: { not: exceptId } } });
+  // 쿠폰 번호 — 없으면 빈 문자열. 번호의 앞 글자는 종류와 맞아야 한다(SC 는 1개 면제, WT 는 대기 면제)
+  private couponOf(dto: ISaveShuttleWaiverDto): string {
+    if (!dto.couponNo) return '';
+    const prefix = WAIVER_COUPON_PREFIX[dto.kind];
+    if (!prefix || !dto.couponNo.startsWith(`${prefix}-`)) throw new BadRequestException('쿠폰 번호와 면제권 종류가 맞지 않습니다.');
+    return dto.couponNo;
+  }
+
+  // 실물 쿠폰은 한 장이라 한 번호는 한 번에 한 사람만 가진다 — 쓴 것과 기간이 지난 것은 돌려받은 쿠폰으로 보고 다시 줄 수 있다
+  // 같은 번호를 동시에 두 사람에게 주지 못하게 번호로 줄을 세운 뒤 검사한다
+  private async assertCouponFree(tx: Prisma.TransactionClient, couponNo: string, today: Date, exceptId?: string): Promise<void> {
+    if (!couponNo) return;
+    await lockKey(tx, `waiver-coupon:${couponNo}`);
+    const holder = await tx.shuttleWaiver.findFirst({
+      where: { couponNo, usedAttendanceId: null, validUntil: { gte: today }, id: { not: exceptId } },
+      include: { member: true },
+    });
+    if (holder) throw new ConflictException(`${couponNo} 쿠폰은 지금 ${holder.member.name} 님이 가지고 있습니다.`);
+  }
+
+  // 같은 사람이 같은 이유와 시작일로 두 장을 갖지 못한다(쿠폰은 번호가 다르면 된다) — DB 제약에 걸리기 전에 알아들을 말로 거절
+  private async assertNoTwin(memberId: string, reason: ShuttleWaiverReason, validFrom: Date, couponNo: string, exceptId?: string): Promise<void> {
+    const twin = await this.prisma.shuttleWaiver.findFirst({ where: { memberId, reason, validFrom, couponNo, id: { not: exceptId } } });
     if (twin) throw new ConflictException('같은 이유와 시작일로 받은 면제권이 이미 있습니다.');
   }
 
@@ -262,6 +302,7 @@ export class WaiversService {
       validUntil: toDateString(waiver.validUntil),
       usedDate: waiver.usedAttendance ? toDateString(waiver.usedAttendance.session.date) : null,
       usedAttendanceId: waiver.usedAttendanceId,
+      couponNo: waiver.couponNo || null,
     }));
   }
 }

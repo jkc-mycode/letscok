@@ -31,8 +31,13 @@ export type MemberRole = (typeof MemberRole)[keyof typeof MemberRole];
 export const ShuttleWaiverKind = {
   FULL: 'FULL', // 그날 콕 전부 면제(MVP)
   ONE: 'ONE', // 콕 1개 면제(다회 출석자)
+  WAIT: 'WAIT', // 소모임 참석 대기 1회 면제 — 실물 쿠폰(WT)으로만 준다
 } as const;
 export type ShuttleWaiverKind = (typeof ShuttleWaiverKind)[keyof typeof ShuttleWaiverKind];
+
+// 실물 쿠폰 번호의 앞 글자 — 쿠폰 번호는 "SC-004" 꼴이고 종류와 앞 글자가 맞아야 한다. 하루 면제는 쿠폰이 없다
+export const WAIVER_COUPON_PREFIX: Partial<Record<ShuttleWaiverKind, string>> = { ONE: 'SC', WAIT: 'WT' };
+export const WAIVER_COUPON_NO_MAX = 999;
 
 // 면제권을 받은 이유 — 이유가 다르면 같은 기간에 여러 장을 가질 수 있다
 export const ShuttleWaiverReason = {
@@ -568,6 +573,7 @@ export interface IShuttleWaiver {
   validUntil: string; // YYYY-MM-DD, 그날 포함
   usedDate: string | null; // 쓴 모임 날짜 — 안 썼으면 null
   usedAttendanceId: string | null;
+  couponNo: string | null; // 실물 쿠폰 번호("SC-004") — 쿠폰 없이 준 것은 null
 }
 
 // 관제판용 — 이 모임에 출석한 사람 중 오늘 쓸 수 있는(또는 오늘 쓴) 면제권. 현황(스냅샷)은 누구나 받으므로 따로 운영진만 읽는다
@@ -577,6 +583,7 @@ export interface ISessionWaiver {
   waiverId?: string; // 여러 장 중 어느 것인지 — 서버가 옛 버전이면 없다(그때는 서버가 고른 한 장)
   kind: ShuttleWaiverKind;
   reason?: ShuttleWaiverReason;
+  couponNo?: string | null; // 실물 쿠폰 번호 — 받을 때 실물과 맞춰 본다
   used: boolean; // 이 출석에 썼나
 }
 
@@ -593,6 +600,7 @@ export interface ISaveShuttleWaiverDto {
   reason: ShuttleWaiverReason;
   validFrom: string;
   validUntil: string;
+  couponNo?: string | null; // 실물 쿠폰으로 줄 때만 — 안 쓰고 기간도 안 지난 같은 번호가 있으면 거절된다
 }
 
 export interface IGrantShuttleWaiverDto extends ISaveShuttleWaiverDto {
