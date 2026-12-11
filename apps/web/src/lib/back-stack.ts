@@ -50,10 +50,18 @@ function onPopState() {
   }
 }
 
+// Esc = 맨 위 팝업 하나만 닫는다(노트북으로 운영할 때) — [닫기] 버튼과 같은 길이라 쌓아 둔 기록은 팝업이 사라질 때 맞춰진다
+// 한글을 조합하는 중의 Esc는 조합 취소라 넘긴다
+function onKeyDown(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || e.isComposing) return;
+  stack[stack.length - 1]?.close();
+}
+
 function ensureListener() {
   if (listening) return;
   listening = true;
   window.addEventListener('popstate', onPopState);
+  window.addEventListener('keydown', onKeyDown);
 }
 
 // 팝업 컴포넌트 안에서 호출 — 열려 있는 동안(active) 뒤로가기가 이 팝업을 닫는다

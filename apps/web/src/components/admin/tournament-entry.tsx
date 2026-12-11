@@ -127,6 +127,7 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
                     onChange={(e) => setNumbering({ id: participant.id, value: e.target.value.replace(/\D/g, '').slice(0, 4) })}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') void saveNumber();
+                      if (e.key === 'Escape') setNumbering(null);
                     }}
                     inputMode="numeric"
                     aria-label={`${participant.name} 추첨 번호`}
