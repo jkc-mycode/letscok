@@ -88,8 +88,11 @@ export function TournamentRaffle({ detail, onChange }: { detail: ITournamentDeta
           const won = prize.participantId !== null;
           return (
             <li key={prize.id} className={`flex flex-wrap items-center gap-2 rounded-xl border px-4 py-3 ${won ? 'border-court/30 bg-court/10' : 'border-line bg-panel'}`}>
-              <span className="w-6 shrink-0 text-center text-sm tabular-nums text-dim">{index + 1}</span>
-              <span className="min-w-0 flex-1 text-body font-bold">{prize.name}</span>
+              {/* 폰 너비에서는 이름이 한 줄을 다 쓰고, 번호 칸과 버튼은 아랫줄로 내려간다 */}
+              <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1">
+                <span className="w-6 shrink-0 text-center text-sm tabular-nums text-dim">{index + 1}</span>
+                <span className="min-w-0 flex-1 text-body font-bold">{prize.name}</span>
+              </div>
               {won ? (
                 <>
                   <span className="text-body font-bold text-court">
@@ -119,7 +122,7 @@ export function TournamentRaffle({ detail, onChange }: { detail: ITournamentDeta
                     inputMode="numeric"
                     placeholder="당첨 번호"
                     aria-label={`${prize.name} 당첨 번호`}
-                    className="h-9 w-24 rounded-lg border border-line bg-panel2 px-3 text-body tabular-nums outline-none focus:border-court"
+                    className="h-9 min-w-0 flex-1 rounded-lg sm:w-24 sm:flex-none border border-line bg-panel2 px-3 text-body tabular-nums outline-none focus:border-court"
                   />
                   <button onClick={() => void setWinner(prize, draftNo!)} disabled={busy || !holder} className={`${BTN} bg-court text-bg`}>
                     당첨 기록
