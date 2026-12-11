@@ -629,6 +629,15 @@ function TeamNames({ label, names, cls }: { label: string; names: string[]; cls:
   );
 }
 
+// 폰 너비에서는 한 사람이 한 줄 — 외자 이름이 섞여도 줄 수가 같게. 넓은 화면에서는 쉼표로 이어 한 줄
+const stackedNames = (names: string[]) =>
+  names.map((name, index) => (
+    <span key={index} className="block sm:inline">
+      {name}
+      {index < names.length - 1 && <span className="hidden sm:inline">, </span>}
+    </span>
+  ));
+
 // 라운드별로 묶어 보여 준다 — 미리 보기와 등록된 대진표가 같이 쓴다
 function MatchTable({ lines }: { lines: MatchLine[] }) {
   const rounds = [...new Set(lines.map((line) => line.round))].sort((a, b) => a - b);
@@ -645,9 +654,9 @@ function MatchTable({ lines }: { lines: MatchLine[] }) {
                   <span className="w-7 shrink-0 text-caption text-faint">{line.matchNo}</span>
                   <span className="w-12 shrink-0 text-caption text-dim">{line.courtNo}코트</span>
                   <span className="w-9 shrink-0 text-caption text-dim">{TYPE_LABEL[line.type]}</span>
-                  <span className="min-w-0 flex-1 text-right text-sky">{line.blue.join(', ')}</span>
+                  <span className="min-w-0 flex-1 text-right text-sky">{stackedNames(line.blue)}</span>
                   <span className="shrink-0 text-caption text-faint">vs</span>
-                  <span className="min-w-0 flex-1">{line.white.join(', ')}</span>
+                  <span className="min-w-0 flex-1">{stackedNames(line.white)}</span>
                 </li>
               ))}
           </ul>
