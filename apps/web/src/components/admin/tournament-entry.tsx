@@ -17,7 +17,11 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
   const [error, setError] = useState<string | null>(null);
   const [numbering, setNumbering] = useState<{ id: string; value: string } | null>(null); // 추첨 번호를 고치는 중인 참가자
 
+  const [lastId, setLastId] = useState<string | null>(null); // 방금 체크인한 참가자 — 목록에서 다시 찾지 않고 번호를 보게
+
   const entered = participants.filter((p) => p.enteredAt !== null).length;
+  // 되돌리면 사라지고, 번호를 고치면 고친 번호가 보이도록 목록에서 다시 읽는다
+  const last = participants.find((p) => p.id === lastId && p.enteredAt !== null) ?? null;
   const shown = participants.filter((p) => matchesName(p.name, query.trim()) && (!waitingOnly || p.enteredAt === null));
 
   const setEntry = async (participant: ITournamentParticipant, value: boolean) => {
@@ -31,7 +35,10 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
           body: { entered: value },
         }),
       );
-      if (value) setQuery(''); // 다음 사람을 바로 찾게
+      if (value) {
+        setQuery(''); // 다음 사람을 바로 찾게
+        setLastId(participant.id);
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '요청에 실패했습니다.');
     } finally {
@@ -65,7 +72,17 @@ export function TournamentEntry({ detail, onChange }: { detail: ITournamentDetai
       <div className="flex items-baseline gap-2 rounded-2xl border border-line bg-panel p-5">
         <span className="text-display font-bold tabular-nums text-court">{entered}</span>
         <span className="text-body text-dim">/ {participants.length}명 입장</span>
-        <span className="ml-auto text-caption text-faint">누르면 추첨 번호가 나와요. 웰컴 키트, 타월과 그 번호의 추첨권을 건네 주세요</span>
+        {last ? (
+          <span className="ml-auto flex flex-wrap items-baseline justify-end gap-x-2 text-right">
+            <span className="text-caption text-dim">방금 체크인</span>
+            <span className="text-title font-bold">{last.name}</span>
+            <span className="text-title font-bold tabular-nums text-court">
+              추첨 {last.raffleNo === null ? '번호 없음' : `${last.raffleNo}번`}
+            </span>
+          </span>
+        ) : (
+          <span className="ml-auto text-caption text-faint">누르면 추첨 번호가 나와요. 웰컴 키트, 타월과 그 번호의 추첨권을 건네 주세요</span>
+        )}
       </div>
       <div className="flex gap-2">
         <input
