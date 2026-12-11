@@ -160,7 +160,7 @@ export function TournamentBoard({ detail, onChange }: { detail: ITournamentDetai
               <div className="flex items-center gap-2">
                 <h3 className="text-body font-bold">{courtNo}코트</h3>
                 <span className={`text-caption font-bold ${current ? 'text-court' : 'text-faint'}`}>
-                  {current ? '경기 중' : next ? '비어 있음, 다음 경기' : '비어 있음'}
+                  {current ? '경기 중' : next ? '시작 전' : '비어 있음'}
                 </span>
               </div>
               {current ? (
