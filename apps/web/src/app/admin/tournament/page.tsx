@@ -217,17 +217,18 @@ function sheetScoreText(matches: ITournamentDetail['matches']): string {
 function SheetCopy({ matches }: { matches: ITournamentDetail['matches'] }) {
   const { copied, copy } = useCopy(useMemo(() => sheetScoreText(matches), [matches]));
   const first = Math.min(...matches.map((match) => match.matchNo));
+  // 버튼 줄 안에 들어간다 — 안내 글은 줄 맨 뒤로 보내 버튼들 아래 한 줄을 다 쓴다
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
+    <>
       <button onClick={() => void copy()} className="h-10 rounded-lg border border-line px-4 text-sm font-bold text-dim">
         {copied === 'done' ? '복사했어요' : '시트용 복사'}
       </button>
-      <p className="text-caption text-faint">
+      <p className="order-last w-full text-caption text-faint">
         {copied === 'failed'
           ? '복사하지 못했어요. 주소가 https인지 확인해 주세요.'
-          : `시트에서 ${first}번 경기의 청팀 점수 칸을 누르고 붙여 넣어요`}
+          : `시트용 복사: 시트에서 ${first}번 경기의 청팀 점수 칸을 누르고 붙여 넣어요`}
       </p>
-    </div>
+    </>
   );
 }
 
@@ -274,18 +275,31 @@ function Summary({ detail, onChange }: { detail: ITournamentDetail; onChange: (n
           : `경기 ${matches.length}건${tournament.status === TournamentStatus.DRAFT ? '' : ` 중 ${done}건 끝남`}, 참가자 ${participants.length}명 (청팀 ${count(TournamentTeam.BLUE)}명, 백팀 ${count(TournamentTeam.WHITE)}명), 코트 ${tournament.courtCount}개`}
       </p>
       {error && <p className="mt-1 text-sm text-coral">{error}</p>}
-      {/* 전광판 — 운영석 모니터에 띄우는 화면. 이 화면은 그대로 두고 새 탭만 모니터로 옮긴다 */}
+      {/* 시작한 뒤의 버튼은 한 줄에 — 되돌릴 수 없는 대회 종료만 오른쪽 끝에 떼어 둔다 */}
       {tournament.status !== TournamentStatus.DRAFT && (
-        <a
-          href="/m/tournament/board"
-          target="_blank"
-          rel="noopener"
-          className="mt-3 inline-flex h-10 items-center self-start rounded-lg border border-line px-4 text-sm font-bold text-dim"
-        >
-          전광판 열기
-        </a>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* 전광판 — 운영석 모니터에 띄우는 화면. 이 화면은 그대로 두고 새 탭만 모니터로 옮긴다 */}
+          <a
+            href="/m/tournament/board"
+            target="_blank"
+            rel="noopener"
+            className="inline-flex h-10 items-center rounded-lg border border-line px-4 text-sm font-bold text-dim"
+          >
+            전광판 열기
+          </a>
+          {done > 0 && <SheetCopy matches={matches} />}
+          {tournament.status === TournamentStatus.OPEN && (
+            <ConfirmButton
+              label="대회 종료"
+              confirmLabel="종료하면 되돌릴 수 없어요. 한 번 더 누르면 종료"
+              className="ml-auto min-h-10 rounded-lg px-4 py-1.5 text-sm font-bold"
+              idleCls="border border-line text-dim"
+              disabled={busy}
+              onConfirm={() => void run(() => api<ITournamentDetail>(`${path}/close`, { method: 'POST', admin: true }))}
+            />
+          )}
+        </div>
       )}
-      {tournament.status !== TournamentStatus.DRAFT && done > 0 && <SheetCopy matches={matches} />}
       {tournament.status === TournamentStatus.DRAFT && matches.length > 0 && (
         <ConfirmButton
           label="대회 시작"
@@ -294,18 +308,6 @@ function Summary({ detail, onChange }: { detail: ITournamentDetail; onChange: (n
           idleCls="bg-court text-bg"
           disabled={busy}
           onConfirm={() => void run(() => api<ITournamentDetail>(`${path}/open`, { method: 'POST', admin: true }))}
-        />
-      )}
-      {tournament.status === TournamentStatus.OPEN && (
-        <ConfirmButton
-          label="대회 종료"
-          confirmLabel="종료하면 되돌릴 수 없어요. 한 번 더 누르면 종료"
-          className="mt-3 h-10 self-start rounded-lg px-4 text-sm font-bold"
-          idleCls="border border-line text-dim"
-          disabled={busy}
-          onConfirm={() =>
-            void run(() => api<ITournamentDetail>(`${path}/close`, { method: 'POST', admin: true }))
-          }
         />
       )}
       {tournament.status === TournamentStatus.CLOSED && (
