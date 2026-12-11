@@ -366,6 +366,15 @@ function ScoreForm({
           ? '진 팀 점수를 적어 주세요'
           : null;
   const loserLabel = winner === null ? '진 팀 점수' : `${winner === TournamentTeam.BLUE ? '백팀' : '청팀'} 점수 (진 팀)`;
+  // 지각 대리 경기는 넣은 점수와 집계가 달라 잘못 넣은 줄 알기 쉽다 — 저장 전에 미리 알린다
+  const blueProxy = match.players.some((player) => player.slot < 2 && player.proxyName !== null);
+  const whiteProxy = match.players.some((player) => player.slot >= 2 && player.proxyName !== null);
+  const proxyNote =
+    blueProxy && whiteProxy
+      ? '양 팀에 대리가 들어간 경기예요. 점수는 넣은 대로 집계되고, 개인 순위에서는 빠져요.'
+      : blueProxy || whiteProxy
+        ? `${blueProxy ? '청팀' : '백팀'}에 대리가 들어간 경기예요. 어떤 점수를 넣어도 ${blueProxy ? '백팀' : '청팀'} ${TOURNAMENT_WIN_SCORE}:0 승으로 집계되고, 개인 순위에서는 빠져요.`
+        : null;
   const submit = () => {
     if (busy || !valid) return;
     if (winner === TournamentTeam.BLUE) onSubmit(TOURNAMENT_WIN_SCORE, loserScore);
@@ -411,6 +420,7 @@ function ScoreForm({
       <p className="text-sm text-dim">
         이긴 팀은 <span className="font-bold text-ink">{TOURNAMENT_WIN_SCORE}점</span>으로 저장돼요. 이긴 팀을 고르고 진 팀 점수만 적어 주세요.
       </p>
+      {proxyNote && <p className="rounded-xl bg-amber/10 p-3 text-sm text-amber">{proxyNote}</p>}
       <div className="flex gap-2">
         {teamBtn(TournamentTeam.BLUE, '청팀 승', tournamentBlueNames(match))}
         {teamBtn(TournamentTeam.WHITE, '백팀 승', tournamentWhiteNames(match))}
