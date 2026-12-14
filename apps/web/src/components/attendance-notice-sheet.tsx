@@ -358,6 +358,7 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
     <Sheet
       ariaLabel="콕 면제권"
       onClose={onClose}
+      width="sm:max-w-2xl" // 목록 줄이 넓은 화면에서 한 줄에 들어가게(면제권 페이지와 같은 폭)
       header={<h2 className="shrink-0 text-lg font-bold whitespace-nowrap text-court">콕 면제권</h2>}
     >
       <WaiverList />
@@ -584,7 +585,9 @@ export function WaiverList() {
               const [, usedMonth, usedDay] = (waiver.usedDate ?? '').split('-').map(Number);
               const expired = stateOf(waiver) === 'EXPIRED';
               return (
-                <div key={waiver.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-panel2 px-3 py-2 text-sm">
+                <div key={waiver.id} className="flex flex-col gap-2 rounded-lg bg-panel2 px-3 py-2 text-sm">
+                  {/* 넓은 화면은 한 줄(버튼은 오른쪽 고정), 폰은 정보 줄과 버튼 줄 — 내용이 긴 줄만 버튼이 내려가 줄마다 모양이 달라지지 않게 */}
+                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                   <span className="min-w-0 truncate font-medium">
                     {waiver.name}
                     {waiver.sameNameTag && <span className="ml-1 text-caption text-dim">{waiver.sameNameTag}</span>}
@@ -646,6 +649,7 @@ export function WaiverList() {
                     armedCls="border-coral bg-coral/15 text-coral"
                   />
                   </span>
+                  </div>
                   {editing === waiver.id && (
                     <div className="w-full border-t border-line pt-2.5">
                       <WaiverForm

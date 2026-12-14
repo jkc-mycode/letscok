@@ -8,7 +8,8 @@ import { InstallPrompt } from '@/components/install-prompt';
 export default function WaiversPage() {
   return (
     <AdminGate title="콕 면제권">
-      <main className="fade-in mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-4 p-6">
+      <main className="fade-in mx-auto flex min-h-dvh w-full max-w-lg flex-col gap-4 p-6 sm:max-w-2xl">
+        {/* 태블릿·컴퓨터에서는 넓게 — 쿠폰 번호와 사용 기간이 붙은 긴 줄도 한 줄에 들어간다 */}
         <InstallPrompt app="admin" />
         <header>
           {/* 설치된 관제판 앱에는 브라우저 뒤로가기가 없다 — 이 링크로 운영 화면에 돌아간다 */}
