@@ -17,7 +17,7 @@ import { buildSameNameTags, SameNameTagsProvider, Toast } from '@/components/bad
 import { InstallPrompt } from '@/components/install-prompt';
 import { LogoLoader } from '@/components/logo-loader';
 import { api, ApiError } from '@/lib/api';
-import { prefetchApi } from '@/lib/use-api-query';
+import { loadApi, peekApi, prefetchApi, rememberApi } from '@/lib/use-api-query';
 import { isFullGame, overlappingAttendanceIds } from '@/lib/game-view';
 import { useSnapshot } from '@/lib/use-snapshot';
 import { ToastState, useToast } from '@/lib/use-toast';
@@ -52,6 +52,14 @@ import { firstFreeSlot, useOptimisticBoard } from '@/components/admin/use-optimi
 
 // ===== 페이지 루트: 패스코드 게이트 → 보드 =====
 
+const sessionWaiversPath = (sessionId: string) => `/sessions/${sessionId}/waivers`;
+// 한 사람이 여러 장을 가질 수 있어 출석별로 묶는다
+function groupWaivers(list: ISessionWaiver[]) {
+  const byAttendance = new Map<string, ISessionWaiver[]>();
+  for (const waiver of list) byAttendance.set(waiver.attendanceId, [...(byAttendance.get(waiver.attendanceId) ?? []), waiver]);
+  return byAttendance;
+}
+
 export default function AdminPage() {
   const { authed, notice, login, logout } = useAdminAuth();
 
@@ -81,6 +89,13 @@ function Board({ onLogout }: { onLogout: () => void }) {
     window.history.replaceState(window.history.state, '', id ? `/admin?session=${encodeURIComponent(id)}` : '/admin');
   };
   const { snapshot, noSession, failed, loading, refetch, memosVersion, waiversVersion, selectSession } = useSnapshot({ prefer: boardId });
+  // 콕 면제권을 현황과 동시에 받기 시작한다 — 현황이 온 뒤에 받으면 콕 확인 줄이 뜨고 한 박자 뒤에야 면제권 버튼이 나온다
+  // 첫 화면에 있는 동안에는 열린 모임들의 면제권을 받아 둔다(골라 들어가면 처음부터 보이게)
+  const openSessionKey = snapshot?.openSessions.map((s) => s.id).join() ?? '';
+  useEffect(() => {
+    const ids = boardId ? [boardId] : openSessionKey.split(',').filter(Boolean);
+    ids.forEach((id) => prefetchApi(sessionWaiversPath(id)));
+  }, [boardId, openSessionKey]);
   const { toast, showToast, hideToast } = useToast();
   const [inFlight, setInFlight] = useState(0); // 진행 중인 요청 수 — 팝업 버튼은 이게 0일 때만 켠다
   const busy = inFlight > 0;
@@ -430,18 +445,21 @@ function BoardBody({
     [entryFeePath(session.id), todayGamesPath(session.id), CHECK_IN_CODE_PATH].forEach(prefetchApi);
   }, [session.id]);
   // 콕 면제권 — 현황에는 없는 운영진 전용 정보라 따로 읽는다. 출석한 사람이 바뀌거나 다른 기기가 사용 처리하면 다시 읽는다
-  const [waivers, setWaivers] = useState<Map<string, ISessionWaiver[]>>(() => new Map());
+  // 지난번에 받은 것이 있으면 먼저 보여 준다(다시 들어올 때 버튼이 처음부터 보이게)
+  const [waivers, setWaivers] = useState(() => groupWaivers(peekApi<ISessionWaiver[]>(sessionWaiversPath(session.id)) ?? []));
+  const waiversLoaded = useRef(false);
   const [waiversTick, setWaiversTick] = useState(0);
   const attendeeKey = useMemo(() => attendances.map((a) => a.id).sort().join(), [attendances]);
   useEffect(() => {
     let alive = true;
-    api<ISessionWaiver[]>(`/sessions/${session.id}/waivers`, { admin: true })
+    const path = sessionWaiversPath(session.id);
+    // 처음에는 현황과 함께 보낸 요청에 합류한다. 그 뒤(출석·사용이 바뀜)에는 새로 받는다 — 받는 중인 옛 요청에 합류하면 바뀐 내용을 놓친다
+    const request = waiversLoaded.current ? api<ISessionWaiver[]>(path, { admin: true }) : loadApi<ISessionWaiver[]>(path);
+    waiversLoaded.current = true;
+    request
       .then((list) => {
-        if (!alive) return;
-        // 한 사람이 여러 장을 가질 수 있어 출석별로 묶는다
-        const byAttendance = new Map<string, ISessionWaiver[]>();
-        for (const waiver of list) byAttendance.set(waiver.attendanceId, [...(byAttendance.get(waiver.attendanceId) ?? []), waiver]);
-        setWaivers(byAttendance);
+        rememberApi(path, list);
+        if (alive) setWaivers(groupWaivers(list));
       })
       .catch(() => undefined); // 못 읽어도 보드는 그대로 — 면제권 버튼만 안 보인다
     return () => {

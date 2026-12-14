@@ -8,10 +8,21 @@ import { api, ApiError } from './api';
 const lastSeen = new Map<string, unknown>();
 export const peekApi = <T,>(path: string): T | null => (lastSeen.get(path) as T | undefined) ?? null;
 export const rememberApi = (path: string, value: unknown) => void lastSeen.set(path, value);
-export const prefetchApi = (path: string) =>
-  void api(path, { admin: true })
-    .then((result) => rememberApi(path, result))
-    .catch(() => undefined); // 못 받으면 창을 열 때 받는다
+// 받는 중인 요청(주소 → 요청) — 미리 받기가 아직 안 끝났을 때 같은 주소를 또 부르면 그 요청에 합류한다(두 번 기다리지 않게)
+const loading = new Map<string, Promise<unknown>>();
+export const loadApi = <T,>(path: string): Promise<T> => {
+  const going = loading.get(path) as Promise<T> | undefined;
+  if (going) return going;
+  const request = api<T>(path, { admin: true })
+    .then((result) => {
+      rememberApi(path, result);
+      return result;
+    })
+    .finally(() => loading.delete(path));
+  loading.set(path, request);
+  return request;
+};
+export const prefetchApi = (path: string) => void loadApi(path).catch(() => undefined); // 못 받으면 창을 열 때 받는다
 
 // 운영진 화면 공용 한 번 불러오기 — data가 null이고 error도 null이면 불러오는 중
 // keep: 지난번에 받은 내용을 먼저 보여 주고 새로 받는다(입장 코드처럼 자주 여닫는 창)
