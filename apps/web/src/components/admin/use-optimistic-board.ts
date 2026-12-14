@@ -1,12 +1,12 @@
 'use client';
 
-import { GAME_SIZE, IFillCourtsResult, IGame, IGameRecommendation, IReplaceGamePlayerDto, ISessionSnapshot } from '@letscok/shared-types';
+import { GAME_SIZE, IFillCourtsResult, IGame, IGameRecommendation, IMember, IReplaceGamePlayerDto, ISessionSnapshot } from '@letscok/shared-types';
 import { arrayMove } from '@dnd-kit/sortable';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sortCandidates } from '@/components/admin/roster-sort';
 import type { AttendanceChange } from '@/components/admin/action-sheets';
 import { TEMP_GAME_PREFIX, type DragItem, type DropTarget } from '@/components/board-dnd';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { isFullGame, playingGamesByCourt } from '@/lib/game-view';
 import { useOptimisticMap } from '@/lib/use-optimistic-map';
 import type { useToast } from '@/lib/use-toast';
@@ -242,6 +242,10 @@ function overlayCourts(
     return c.isShared && yielded.has(c.id) ? { ...c, ourTurn: false } : c;
   });
 }
+
+// 출석 추가를 누르자마자 보여 주는 줄 — 서버 출석 id가 오기 전 임시 id. 이 줄에선 콕 확인·취소를 못 한다(보낼 id가 없다)
+const TEMP_ATTENDANCE_PREFIX = 'temp-att:';
+export const isTempAttendance = (id: string) => id.startsWith(TEMP_ATTENDANCE_PREFIX);
 
 // 대기 줄 [⋯] 동작을 서버 규칙대로 미리 덧씌운다 — 휴식·복귀는 대기 시간 유지, 콕 확인 취소는 콕 확인 대기로
 function applyChange<T extends ISessionSnapshot['attendances'][number]>(a: T, change: AttendanceChange): T {
@@ -1026,18 +1030,69 @@ export function useOptimisticBoard({
     const a = attendances.find((x) => x.id === id);
     return a !== undefined && !changeApplied(a, change);
   }, attendances);
-  const shuttleView = useMemo(
-    () =>
-      confirming.size === 0 && optAttendance.size === 0
-        ? attendances
-        : attendances.map((a) => {
-            const at = confirming.get(a.id);
-            const confirmed = at && !a.shuttleConfirmedAt ? { ...a, shuttleConfirmedAt: at, waitingSince: at } : a;
-            const change = optAttendance.get(a.id);
-            return change ? applyChange(confirmed, change) : confirmed;
-          }),
-    [attendances, confirming, optAttendance],
+  // 출석 추가(모임원 id → 누른 시각)·출석 취소도 누르자마자 — 서버 화면에 그 사람의 출석이 실리면(취소는 사라지면) 지운다
+  const [optCheckIns, checkInOpt] = useOptimisticMap<{ member: IMember; at: string }>(
+    (memberId) => !attendances.some((a) => a.memberId === memberId && a.status !== 'LEFT'),
+    attendances,
   );
+  const [optCanceled, cancelOpt] = useOptimisticMap<true>((id) => attendances.some((a) => a.id === id), attendances);
+  const shuttleView = useMemo(() => {
+    const base =
+      confirming.size === 0 && optAttendance.size === 0 && optCanceled.size === 0
+        ? attendances
+        : attendances
+            .filter((a) => !optCanceled.has(a.id))
+            .map((a) => {
+              const at = confirming.get(a.id);
+              const confirmed = at && !a.shuttleConfirmedAt ? { ...a, shuttleConfirmedAt: at, waitingSince: at } : a;
+              const change = optAttendance.get(a.id);
+              return change ? applyChange(confirmed, change) : confirmed;
+            });
+    if (optCheckIns.size === 0) return base;
+    // 퇴장했다 다시 오는 사람은 서버가 정한 줄(재입장)이 와야 알 수 있어 미리 그리지 않는다
+    const known = new Set(attendances.map((a) => a.memberId));
+    const added = [...optCheckIns.values()]
+      .filter(({ member }) => !known.has(member.id))
+      .map(({ member, at }) => ({
+        id: `${TEMP_ATTENDANCE_PREFIX}${member.id}`,
+        sessionId: session.id,
+        memberId: member.id,
+        status: 'CHECKED_IN' as const,
+        checkedInAt: at,
+        waitingSince: at,
+        gamesPlayed: 0,
+        leftAt: null,
+        shuttleConfirmedAt: null,
+        partnerAttendanceId: null,
+        member,
+      }));
+    return added.length > 0 ? [...base, ...added] : base;
+  }, [attendances, confirming, optAttendance, optCanceled, optCheckIns, session.id]);
+  // 출석 추가 — 사람마다 따로 보내고(서버가 1명 단위) 실패한 사람만 이유와 함께 돌려준다. 그 사람 줄은 바로 지운다
+  const checkInMembers = async (members: IMember[]): Promise<{ member: IMember; message: string }[]> => {
+    const at = new Date().toISOString();
+    members.forEach((member) => checkInOpt.set(member.id, { member, at }));
+    const results = await Promise.all(
+      members.map(async (member) => {
+        try {
+          await api(`/sessions/${session.id}/attendances/manual`, { method: 'POST', admin: true, body: { memberId: member.id } });
+          return null;
+        } catch (e) {
+          checkInOpt.remove(member.id);
+          return { member, message: e instanceof ApiError ? e.message : '요청에 실패했습니다.' };
+        }
+      }),
+    );
+    void runParallel(async () => {}); // 실시간 화면을 놓쳤을 때를 대비한 보충 새로고침(임시 줄이 남지 않게)
+    return results.filter((r) => r !== null);
+  };
+  const cancelCheckIn = (attendanceId: string) => {
+    if (optCanceled.has(attendanceId) || isTempAttendance(attendanceId)) return;
+    cancelOpt.set(attendanceId, true);
+    void runParallel(() => api(`/attendances/${attendanceId}`, { method: 'DELETE', admin: true })).then(
+      (ok) => !ok && cancelOpt.remove(attendanceId), // 실패 — 줄을 다시 보여 준다(알림은 runParallel)
+    );
+  };
   const changeAttendance = (attendanceId: string, change: AttendanceChange): Promise<boolean> => {
     if (optAttendance.has(attendanceId)) return Promise.resolve(false);
     attendanceOpt.set(attendanceId, change);
@@ -1048,7 +1103,7 @@ export function useOptimisticBoard({
     });
   };
   const confirmShuttle = (attendanceId: string) => {
-    if (confirming.has(attendanceId)) return;
+    if (confirming.has(attendanceId) || isTempAttendance(attendanceId)) return; // 임시 줄은 [모두 콕 확인]에서도 건너뛴다
     confirmingOpt.set(attendanceId, new Date().toISOString());
     void runParallel(() => api(`/attendances/${attendanceId}/shuttle`, { method: 'PATCH', admin: true })).then(
       (ok) => !ok && confirmingOpt.remove(attendanceId), // 실패 — 콕 확인 대기로 되돌린다(알림은 runParallel이 띄움)
@@ -1130,6 +1185,8 @@ export function useOptimisticBoard({
     fillCourts,
     changeAttendance,
     confirmShuttle,
+    checkInMembers,
+    cancelCheckIn,
     slotTempOf,
     addRecommended,
   };

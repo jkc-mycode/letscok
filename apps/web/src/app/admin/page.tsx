@@ -417,6 +417,8 @@ function BoardBody({
     fillCourts,
     changeAttendance,
     confirmShuttle,
+    checkInMembers,
+    cancelCheckIn,
     slotTempOf,
     addRecommended,
   } = useOptimisticBoard({ snapshot, run, runParallel, showToast, hideToast });
@@ -771,6 +773,7 @@ function BoardBody({
             onRecommend={() => setRecommendOpen(true)}
             onCreateGame={createGame}
             onConfirmShuttle={confirmShuttle}
+            onCancelCheckIn={cancelCheckIn}
             onToggle={toggleSelect}
             onMore={(a) => setActionId(a.id)}
           />
@@ -819,9 +822,9 @@ function BoardBody({
         {manualOpen && (
           <ManualCheckInModal
             sessionId={session.id}
-            attendances={attendances}
+            attendances={shuttleView}
             run={run}
-            busy={busy}
+            onCheckIn={checkInMembers}
             onClose={() => setManualOpen(false)}
           />
         )}

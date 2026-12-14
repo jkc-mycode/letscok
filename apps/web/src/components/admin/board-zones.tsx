@@ -187,6 +187,7 @@ export function RosterZone({
   onRecommend,
   onCreateGame,
   onConfirmShuttle,
+  onCancelCheckIn,
   onToggle,
   onMore,
 }: {
@@ -208,6 +209,7 @@ export function RosterZone({
   onRecommend: () => void;
   onCreateGame: () => void;
   onConfirmShuttle: (attendanceId: string) => void;
+  onCancelCheckIn: (attendanceId: string) => void;
   onToggle: (attendanceId: string) => void;
   onMore: (attendance: IAttendance) => void;
 }) {
@@ -278,7 +280,7 @@ export function RosterZone({
                 key={attendance.id}
                 attendance={attendance}
                 waivers={waivers.get(attendance.id)}
-                run={run}
+                onCancel={onCancelCheckIn}
                 onConfirm={onConfirmShuttle}
                 onWaiver={onWaiver}
               />

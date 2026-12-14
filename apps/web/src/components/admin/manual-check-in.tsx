@@ -8,7 +8,7 @@ import { ClearableInput } from '@/components/clearable-input';
 import { PersonName } from '@/components/badges';
 import { SearchIcon } from '@/components/icons';
 import { MultiMemberForm, NewMemberBody } from '@/components/multi-member-form';
-import { api, ApiError } from '@/lib/api';
+import { api } from '@/lib/api';
 import { useMemberSearch } from '@/lib/use-member-search';
 
 // 출석 추가 시트 — 이름 검색으로 출석, 신규 등록, AI 출석(소모임 캡처)
@@ -17,13 +17,13 @@ export function ManualCheckInModal({
   sessionId,
   attendances,
   run,
-  busy,
+  onCheckIn,
   onClose,
 }: {
   sessionId: string;
   attendances: IAttendance[];
   run: (a: () => Promise<unknown>, lockKey?: string) => Promise<void>;
-  busy: boolean;
+  onCheckIn: (members: IMember[]) => Promise<{ member: IMember; message: string }[]>; // 누르자마자 관제판에 보이고, 실패한 사람만 돌아온다
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -48,37 +48,24 @@ export function ManualCheckInModal({
       return next;
     });
 
-  // 선택한 인원을 한 번에 체크인 — 서버 엔드포인트가 1명 단위라 사람마다 보내되 동시에 보낸다(차례로 보내면 인원수만큼 느려졌다)
-  // run()의 공통 에러 토스트는 첫 실패에서 끊기므로 여기서 개별로 잡아 성공/실패를 나눠 보고
+  // 선택한 인원을 한 번에 체크인 — 누르자마자 선택을 비우고 완료로 보여 준다(관제판에도 바로 보인다). 응답을 기다리지 않아 바로 다음 사람을 찾을 수 있다
+  // 실패한 사람만 이유와 함께 선택으로 되돌린다 — 그 사이 새로 고른 사람은 그대로 둔다
   const checkInSelected = () => {
     const targets = [...selected.values()];
     if (targets.length === 0) return;
-    void run(async () => {
-      const results = await Promise.all(
-        targets.map(async (member) => {
-          try {
-            await api(`/sessions/${sessionId}/attendances/manual`, {
-              method: 'POST',
-              admin: true,
-              body: { memberId: member.id },
-            });
-            return null;
-          } catch (e) {
-            return { member, message: e instanceof ApiError ? e.message : '요청에 실패했습니다.' };
-          }
-        }),
-      );
-      const errors: { name: string; message: string }[] = [];
-      const remaining = new Map<string, IMember>();
-      for (const failure of results) {
-        if (!failure) continue;
-        errors.push({ name: failure.member.name, message: failure.message });
-        remaining.set(failure.member.id, failure.member); // 실패한 사람만 선택으로 남겨 재시도하게
-      }
-      setSelected(remaining);
-      setFailed(errors);
-      const okCount = targets.length - errors.length;
-      // 모달은 열어둔다 — 지각 시나리오는 보통 여러 명 연속 입력
+    setSelected(new Map());
+    setFailed([]);
+    // 모달은 열어둔다 — 지각 시나리오는 보통 여러 명 연속 입력
+    setLastDone(`${targets.length}명 출석 완료`);
+    void onCheckIn(targets).then((failures) => {
+      if (failures.length === 0) return;
+      setFailed((prev) => [...prev, ...failures.map((f) => ({ name: f.member.name, message: f.message }))]);
+      setSelected((prev) => {
+        const next = new Map(prev);
+        failures.forEach((f) => next.set(f.member.id, f.member));
+        return next;
+      });
+      const okCount = targets.length - failures.length;
       setLastDone(okCount > 0 ? `${okCount}명 출석 완료` : null);
     });
   };
@@ -141,7 +128,7 @@ export function ManualCheckInModal({
             </button>
             <button
               onClick={checkInSelected}
-              disabled={busy || selected.size === 0}
+              disabled={selected.size === 0}
               className="tap h-13 flex-1 rounded-xl bg-court text-body font-bold text-bg disabled:bg-line disabled:text-faint"
             >
               {selected.size > 0 ? `${selected.size}명 출석` : '출석할 사람을 고르세요'}

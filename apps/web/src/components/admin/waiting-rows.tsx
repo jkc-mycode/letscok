@@ -6,6 +6,7 @@ import { usePersonDrag } from '@/components/board-dnd';
 import { PersonName } from '@/components/badges';
 import { MotionCard } from '@/components/motion-card';
 import { api } from '@/lib/api';
+import { isTempAttendance } from '@/components/admin/use-optimistic-board';
 import { WaitingMinutesText } from '@/components/admin/board-ui';
 import { ConfirmButton } from '@/components/confirm-button';
 import { REASON_LABEL } from '@/components/waiver-form';
@@ -100,14 +101,14 @@ export const waiverName = (waiver: ISessionWaiver) =>
 export function ShuttleRow({
   attendance,
   waivers = [],
-  run,
+  onCancel,
   onConfirm,
   onWaiver,
 }: {
   attendance: IAttendance;
   waivers?: ISessionWaiver[]; // 오늘 쓸 수 있는(또는 오늘 쓴) 콕 면제권 — 여러 장일 수 있다
   onWaiver: (waiver: ISessionWaiver, use: boolean) => void;
-  run: (a: () => Promise<unknown>, lockKey?: string) => Promise<void>;
+  onCancel: (attendanceId: string) => void; // 누르자마자 줄이 사라진다(실패하면 다시 보인다)
   onConfirm: (attendanceId: string) => void; // 누르자마자 명단으로(잠금 없이 — 연달아 눌러도 모두 처리)
 }) {
   const member = attendance.member;
@@ -117,6 +118,15 @@ export function ShuttleRow({
   const [waiver] = waivers;
   const several = waivers.length > 1;
   const usedCount = waivers.filter((w) => w.used).length;
+  // 방금 출석 추가한 사람 — 서버에 닿기 전이라 버튼 대신 진행 표시만
+  if (isTempAttendance(attendance.id)) {
+    return (
+      <MotionCard className="flex min-h-11 items-center gap-2 rounded-[10px] bg-amber/10 py-1.5 pr-2.5 pl-2.5 text-body-sm">
+        <PersonName person={member} nameClassName="shrink-0 whitespace-nowrap font-medium" crown guest="auto" />
+        <span className="ml-auto shrink-0 text-caption text-faint">출석 처리 중…</span>
+      </MotionCard>
+    );
+  }
   return (
     <MotionCard className="flex min-h-11 flex-wrap items-center gap-2 rounded-[10px] bg-amber/10 py-1.5 pr-1.5 pl-2.5 text-body-sm transition-colors">
       <PersonName person={member} nameClassName="shrink-0 whitespace-nowrap font-medium" crown guest="auto" />
@@ -146,7 +156,7 @@ export function ShuttleRow({
       <ConfirmButton
         label="취소"
         title="출석 취소 — 못 오게 된 사람을 출석 기록 없이 제거"
-        onConfirm={() => void run(() => api(`/attendances/${attendance.id}`, { method: 'DELETE', admin: true }))}
+        onConfirm={() => onCancel(attendance.id)}
         className="tap ml-auto h-8 shrink-0 rounded-lg px-2.5 text-caption font-medium"
         idleCls="text-dim"
       />
