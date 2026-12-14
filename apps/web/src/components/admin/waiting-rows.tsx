@@ -115,8 +115,6 @@ export function ShuttleRow({
   // 여러 장이면 줄 아래에 펼쳐서 고른다 — 한 줄에는 버튼 하나만 들어간다
   const [picking, setPicking] = useState(false);
   if (!member) return null;
-  const [waiver] = waivers;
-  const several = waivers.length > 1;
   const usedCount = waivers.filter((w) => w.used).length;
   // 방금 출석 추가한 사람 — 서버에 닿기 전이라 버튼 대신 진행 표시만
   if (isTempAttendance(attendance.id)) {
@@ -128,28 +126,22 @@ export function ShuttleRow({
     );
   }
   return (
-    <MotionCard className="flex min-h-11 flex-wrap items-center gap-2 rounded-[10px] bg-amber/10 py-1.5 pr-1.5 pl-2.5 text-body-sm transition-colors">
+    <MotionCard className="flex min-h-11 flex-col justify-center gap-1.5 rounded-[10px] bg-amber/10 py-1.5 pr-1.5 pl-2.5 text-body-sm transition-colors">
+      {/* 한 줄에서 줄바꿈하지 않는다 — 폰에서 면제권 이름이 길면 [콕 확인]이 아랫줄로 떨어졌다. 모자라면 면제권 버튼이 줄어든다 */}
+      <div className="flex min-w-0 items-center gap-2">
       <PersonName person={member} nameClassName="shrink-0 whitespace-nowrap font-medium" crown guest="auto" />
-      {/* 콕 면제권 — 쓴다고 하면 눌러서 기록하고 콕 확인을 누른다. 쓴 것을 되돌릴 때는 두 번 */}
-      {several && (
+      {/* 콕 면제권 — 줄에는 몇 장인지만. 누르면 아래에 펼쳐져 쓸 것을 고른다(쓴 것을 되돌릴 때는 두 번) */}
+      {waivers.length > 0 && (
         <button
           onClick={() => setPicking((open) => !open)}
           aria-expanded={picking}
-          title="콕 면제권이 여러 장 있어요 — 눌러서 쓸 것을 고르세요"
+          title="콕 면제권이 있어요 — 눌러서 쓸 것을 고르세요"
           className={`tap h-8 min-w-0 shrink truncate rounded-lg px-2 text-caption font-bold ${
             usedCount > 0 ? 'bg-gold text-bg' : 'border border-gold/60 text-gold'
           }`}
         >
-          {usedCount > 0 ? `면제권 ${usedCount}장 사용 ✓` : `면제권 ${waivers.length}장`}
+          {usedCount > 0 ? `${usedCount}장 사용 ✓` : `면제권 ${waivers.length}장`}
         </button>
-      )}
-      {!several && waiver && (
-        <WaiverToggle
-          waiver={waiver}
-          onWaiver={onWaiver}
-          usedLabel={`${waiver.couponNo ?? '면제권'} 사용 ✓`}
-          idleLabel={withCouponNo(WAIVER_LABEL[waiver.kind], waiver)}
-        />
       )}
       {/* 사전 체크인 취소 — 개인 사정·노쇼 등으로 못 오게 된 사람을 출석 기록 없이 제거 (퇴장과 다름) */}
       {/* 출석 취소(노쇼) 2탭 확인 — 콕 확인 바로 옆이라 오탭 한 번에 지워지면 안 된다 */}
@@ -166,8 +158,9 @@ export function ShuttleRow({
       >
         콕 확인
       </button>
-    {several && picking && (
-        <div className="flex w-full flex-wrap gap-1.5 border-t border-amber/20 pt-1.5">
+      </div>
+      {waivers.length > 0 && picking && (
+        <div className="flex flex-wrap gap-1.5 border-t border-amber/20 pt-1.5">
           {waivers.map((each, index) => (
             <WaiverToggle key={each.waiverId ?? index} waiver={each} onWaiver={onWaiver} usedLabel={`${waiverName(each)} ✓`} idleLabel={waiverName(each)} />
           ))}
