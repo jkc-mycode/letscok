@@ -21,6 +21,7 @@ import {
   AddGamePlayerDto,
   MoveGameSlotDto,
   AssignGameDto,
+  FillCourtsDto,
   CreateDraftGameDto,
   CreateGameDto,
   ReorderGamesDto,
@@ -98,8 +99,9 @@ export class GamesController {
   @Post('sessions/:sessionId/fill-courts')
   async fillCourts(
     @Param('sessionId') sessionId: string,
+    @Body() dto: FillCourtsDto,
   ): Promise<IApiResponse<IFillCourtsResult>> {
-    return { success: true, data: await this.gamesService.fillCourts(sessionId) };
+    return { success: true, data: await this.gamesService.fillCourts(sessionId, dto.pressedAt) };
   }
 
   @Patch('games/:id/finish')

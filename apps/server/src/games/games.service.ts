@@ -23,6 +23,8 @@ import { GAME_INCLUDE, findGameOrThrow, lockSession, releaseFromGame } from './g
 // 코트 [다시 알림] — 같은 게임을 30초 안에 다시 보내면 막는다 (운영진 호출과 같은 기준)
 const renotifyCooldown = createCooldown(30_000);
 
+const PRESSED_AT_WINDOW_MS = 30_000; // 누른 시각으로 받아 주는 범위 — 요청이 앞 요청을 기다리다 늦게 닿는 정도
+
 @Injectable()
 export class GamesService {
   constructor(
@@ -57,7 +59,7 @@ export class GamesService {
       );
     }
 
-    const assigned = await this.startOnCourt(id, court.id, game.players.map((p) => p.attendanceId));
+    const assigned = await this.startOnCourt(id, court.id, game.players, dto.pressedAt);
     this.realtime.broadcastSnapshot(game.sessionId);
     this.push.notifyGame(id); // 4명에게 "N번 코트로 오세요"
     return toGameResponse(assigned);
@@ -117,7 +119,7 @@ export class GamesService {
 
   // 빈 코트 채우기 — 빈 코트(번호 순)에 대기 조합(순서대로)을 한 번에 배정한다
   // 가능한 것만 넣는다: 다른 코트에서 게임 중인 사람이 든 조합은 건너뛰고 다음 조합을 넣는다(코트를 놀리지 않게)
-  async fillCourts(sessionId: string): Promise<IFillCourtsResult> {
+  async fillCourts(sessionId: string, pressedAt?: string): Promise<IFillCourtsResult> {
     await this.sessionsService.findOpenSessionOrThrow(sessionId);
     const courts = (
       await this.prisma.court.findMany({
@@ -149,7 +151,7 @@ export class GamesService {
       const court = courts.shift()!;
       const attendanceIds = game.players.map((p) => p.attendanceId);
       try {
-        await this.startOnCourt(game.id, court.id, attendanceIds);
+        await this.startOnCourt(game.id, court.id, game.players, pressedAt);
       } catch (error) {
         // 다른 기기가 먼저 배정한 경우 등 — 이 조합만 건너뛰고 계속
         result.skipped.push({
@@ -174,7 +176,21 @@ export class GamesService {
   }
 
   // 배정 실행(검증 끝난 뒤) — 코트·게임 상태를 조건부로 바꿔, 그 사이 다른 기기가 먼저 배정했으면 409
-  private startOnCourt(gameId: string, courtId: string, attendanceIds: string[]) {
+  // 시작 시각은 운영진이 누른 시각 — 화면은 누르자마자 타이머를 돌리므로, 서버에 닿은 시각을 적으면 응답이 올 때 타이머가 뒤로 감긴다
+  // 폰 시계가 틀렸을 수 있어 30초 전부터 지금까지만 받는다. 4명의 대기 시작(직전 게임 종료)보다 늦어야 한다 —
+  // 종료 되돌리기가 '그 뒤에 다른 게임을 했는지'를 시각 순서로 본다. 벗어나면 서버 시각
+  private startOnCourt(
+    gameId: string,
+    courtId: string,
+    players: { attendanceId: string; attendance: { waitingSince: Date } }[],
+    pressedAt?: string,
+  ) {
+    const attendanceIds = players.map((p) => p.attendanceId);
+    const now = Date.now();
+    const pressed = pressedAt ? new Date(pressedAt).getTime() : NaN;
+    const waitingFrom = Math.max(...players.map((p) => p.attendance.waitingSince.getTime()));
+    const usePressed = pressed <= now && pressed >= now - PRESSED_AT_WINDOW_MS && pressed > waitingFrom;
+    const startedAt = new Date(usePressed ? pressed : now);
     return this.prisma.$transaction(async (tx) => {
       const court = await tx.court.updateMany({
         where: { id: courtId, status: 'IDLE' },
@@ -185,7 +201,7 @@ export class GamesService {
         data: {
           status: 'PLAYING',
           courtId,
-          startedAt: new Date(),
+          startedAt,
           queueOrder: null, // 큐에서 빠졌으므로 순서 제거
         },
       });
@@ -208,6 +224,7 @@ export class GamesService {
     }
 
     const attendanceIds = game.players.map((player) => player.attendanceId);
+    const endedAt = new Date(); // 대기 시작과 종료 시각을 같은 값으로 — 다음 배정이 '대기 시작보다 늦은 시각'만 받는다
     const finished = await this.prisma.$transaction(async (tx) => {
       // 읽은 뒤 다른 기기가 먼저 종료·이동했으면 여기서 멈춘다 — 두 번 종료되면 게임 수가 2씩 오른다
       await this.claimGame(tx, id, game.status, game.courtId);
@@ -230,12 +247,12 @@ export class GamesService {
       // 전원 공통: 방금 뛰었으므로 대기 시간 리셋(대기 목록 맨 뒤) + 게임 횟수 +1
       await tx.attendance.updateMany({
         where: { id: { in: attendanceIds } },
-        data: { waitingSince: new Date(), gamesPlayed: { increment: 1 } },
+        data: { waitingSince: endedAt, gamesPlayed: { increment: 1 } },
       });
       await releaseFromGame(tx, attendanceIds, id);
       return tx.game.update({
         where: { id },
-        data: { status: 'FINISHED', endedAt: new Date() },
+        data: { status: 'FINISHED', endedAt },
         include: GAME_INCLUDE,
       });
     });

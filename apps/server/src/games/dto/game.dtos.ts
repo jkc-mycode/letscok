@@ -1,6 +1,7 @@
 import {
   IAddGamePlayerDto,
   IAssignGameDto,
+  IFillCourtsDto,
   ICreateDraftGameDto,
   ICreateGameDto,
   IReorderGamesDto,
@@ -17,6 +18,7 @@ import {
   IsArray,
   IsEnum,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   Max,
@@ -57,6 +59,16 @@ export class RecommendGamesQueryDto {
 export class AssignGameDto implements IAssignGameDto {
   @IsString({ message: '배정할 코트를 선택해주세요.' })
   courtId: string;
+
+  @IsOptional()
+  @IsISO8601()
+  pressedAt?: string;
+}
+
+export class FillCourtsDto implements IFillCourtsDto {
+  @IsOptional()
+  @IsISO8601()
+  pressedAt?: string;
 }
 
 // 종료 되돌리기 — 코트를 안 주면 원래 코트로

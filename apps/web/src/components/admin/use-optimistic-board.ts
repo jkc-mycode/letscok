@@ -692,7 +692,7 @@ export function useOptimisticBoard({
           assignOpt.remove(gameId);
         }
         await ends;
-        const ok = await runParallel(() => api(`/games/${realId}/assign`, { method: 'PATCH', admin: true, body: { courtId } }));
+        const ok = await runParallel(() => api(`/games/${realId}/assign`, { method: 'PATCH', admin: true, body: { courtId, pressedAt: value.startedAt } }));
         assigningNew.current.delete(realId);
         if (!ok) assignOpt.remove(realId);
         // 이 배정보다 먼저 누른 대기로·종료 표시는 끝났다 — 남겨 두면 서버가 다시 게임 중이 된 뒤에도 대기 조합으로 보인다
@@ -1046,6 +1046,7 @@ export function useOptimisticBoard({
         result = await api<IFillCourtsResult>(`/sessions/${session.id}/fill-courts`, {
           method: 'POST',
           admin: true,
+          body: { pressedAt: startedAt }, // 화면이 먼저 돌린 타이머와 같은 시작 시각
         });
       } catch (error) {
         undo(plan.map((p) => p.gameId));

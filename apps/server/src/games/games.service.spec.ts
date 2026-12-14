@@ -221,6 +221,33 @@ describe('assign', () => {
     expect(courtAfter.status).toBe('IN_GAME');
   });
 
+  it('assign: 누른 시각을 보내면 그 시각이 게임 시작이 된다(범위를 벗어나면 서버 시각)', async () => {
+    const session = await seedSession();
+    let courtNo = 0;
+    const start = async (pressedAt: (now: number) => number, waitingAgo = 60_000) => {
+      const court = await seedCourt(session.id, ++courtNo);
+      const [a, b, c, d] = await seedFour(session.id);
+      await prisma.attendance.updateMany({
+        where: { id: { in: [a.id, b.id, c.id, d.id] } },
+        data: { waitingSince: new Date(Date.now() - waitingAgo) },
+      });
+      const game = await roster.create(session.id, { attendanceIds: [a.id, b.id, c.id, d.id] });
+      const sent = new Date(pressedAt(Date.now())).toISOString();
+      const assigned = await service.assign(game.id, { courtId: court.id, pressedAt: sent });
+      return { sent, startedAt: assigned.startedAt };
+    };
+
+    const recent = await start((now) => now - 5_000);
+    expect(recent.startedAt).toBe(recent.sent);
+    const tooOld = await start((now) => now - 60_000, 120_000);
+    expect(tooOld.startedAt).not.toBe(tooOld.sent);
+    const future = await start((now) => now + 5_000);
+    expect(future.startedAt).not.toBe(future.sent);
+    // 직전 게임 종료(대기 시작)보다 앞선 시각은 받지 않는다 — 종료 되돌리기가 시각 순서를 본다
+    const beforeWaiting = await start((now) => now - 5_000, 1_000);
+    expect(beforeWaiting.startedAt).not.toBe(beforeWaiting.sent);
+  });
+
   it('조합에 다른 코트에서 게임 중인 사람이 있으면 배정 불가(409)', async () => {
     const session = await seedSession();
     const court = await seedCourt(session.id);

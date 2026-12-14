@@ -333,6 +333,12 @@ export interface ICreateGameDto {
 
 export interface IAssignGameDto {
   courtId: string;
+  pressedAt?: string; // 운영진이 누른 시각(ISO) — 화면이 먼저 돌린 타이머와 게임 시작 시각을 맞춘다
+}
+
+// 빈 코트 채우기 요청
+export interface IFillCourtsDto {
+  pressedAt?: string;
 }
 
 // 종료 되돌리기 — 코트를 안 주면 원래 코트로(종료 직후 알림), 주면 그 빈 코트로(게임 기록 길게 누르기)
