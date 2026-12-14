@@ -11,6 +11,7 @@ import { MembersService } from './members.service';
 // 브로드캐스트는 원장 변경과 무관 — 소켓 없이 서비스만 조립하기 위한 스텁
 const realtimeStub = {
   broadcastSnapshot: () => undefined,
+  notifyDataChanged: () => undefined,
 } as unknown as RealtimeService;
 
 const prisma = new PrismaService();

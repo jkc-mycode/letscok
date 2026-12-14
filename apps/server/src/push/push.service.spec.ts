@@ -14,6 +14,7 @@ const sendNotification = webpush.sendNotification as jest.Mock;
 
 const realtimeStub = {
   broadcastSnapshot: () => undefined,
+  notifyDataChanged: () => undefined,
 } as unknown as RealtimeService;
 
 const prisma = new PrismaService();

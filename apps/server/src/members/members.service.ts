@@ -13,6 +13,7 @@ import {
   IMemberAlias,
   hasChoseong,
   matchesName,
+  LiveTopic,
 } from '@letscok/shared-types';
 import { normalizeName } from '../common/utils/name.util';
 import { toMemberResponse, toPublicMemberResponse } from '../common/mappers/entity.mappers';
@@ -53,6 +54,7 @@ export class MembersService {
         consentedAt: null,
       },
     });
+    this.realtime.notifyDataChanged(LiveTopic.MEMBERS);
     return toMemberResponse(member);
   }
 
@@ -219,6 +221,7 @@ export class MembersService {
     // 진행 중 모임에 출석 중이면 보드에도 즉시 반영 — 급수 배지가 이전 값으로 남지 않게
     // (급수는 게임 추천에도 쓰이므로 화면과 실제가 어긋나면 운영진이 헷갈린다)
     await this.broadcastIfInOpenSession(member.id);
+    this.realtime.notifyDataChanged(LiveTopic.MEMBERS);
     return toMemberResponse(updated);
   }
 
@@ -235,6 +238,7 @@ export class MembersService {
         data: { deletedAt: new Date() },
       }),
     ]);
+    this.realtime.notifyDataChanged(LiveTopic.MEMBERS);
     return toMemberResponse(removed);
   }
 
@@ -250,6 +254,7 @@ export class MembersService {
       where: { id: member.id },
       data: { deletedAt: null },
     });
+    this.realtime.notifyDataChanged(LiveTopic.MEMBERS);
     return toMemberResponse(restored);
   }
 
@@ -281,6 +286,7 @@ export class MembersService {
         },
       }),
     ]);
+    this.realtime.notifyDataChanged(LiveTopic.MEMBERS);
     return toMemberResponse(anonymized);
   }
 

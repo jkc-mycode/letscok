@@ -6,6 +6,7 @@ import {
   MemberListFilter,
   MemberListSort,
   MemberRole,
+  LiveTopic,
 } from '@letscok/shared-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MemberSessionHistorySheet } from '@/components/member-session-history-sheet';
@@ -15,6 +16,7 @@ import { ClearableInput } from '@/components/clearable-input';
 import { GenderMarker, GradeBadge, PersonName, Toast } from '@/components/badges';
 import { MultiMemberForm } from '@/components/multi-member-form';
 import { api, ApiError } from '@/lib/api';
+import { useLiveRefresh } from '@/lib/use-live-refresh';
 import { useToast } from '@/lib/use-toast';
 import { SearchIcon } from '@/components/icons';
 import { MemberEditSheet, ROLE_LABEL, formatLastAttended } from '@/components/admin/member-edit-sheet';
@@ -102,6 +104,8 @@ export function MembersManagerModal({ onClose }: { onClose: () => void }) {
     void reload(1);
   }, [reload]);
   const refetch = () => reload(pages);
+  // 다른 운영진이 등록하거나 고치거나 지우면 보던 범위 그대로 다시 읽는다
+  useLiveRefresh(LiveTopic.MEMBERS, () => void reload(pages));
 
   const hasMore = data !== null && data.items.length < data.total;
   // 다음 100명 — 목록 끝 표시(sentinel)가 보이면 부른다
