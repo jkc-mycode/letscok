@@ -9,6 +9,7 @@ import {
   LiveTopic,
   MemberRole,
   ShuttleWaiverKind,
+  matchesName,
 } from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { ClearableInput } from '@/components/clearable-input';
@@ -364,6 +365,17 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
+// 면제권 목록의 상태 필터 — 기간이 지난 미사용은 '소멸'로 따로 센다
+type WaiverState = 'UNUSED' | 'USED' | 'EXPIRED';
+const STATE_FILTERS: { key: WaiverState | 'ALL'; label: string }[] = [
+  { key: 'ALL', label: '전체' },
+  { key: 'UNUSED', label: '미사용' },
+  { key: 'USED', label: '사용' },
+  { key: 'EXPIRED', label: '소멸' },
+];
+const STATE_ORDER: Record<WaiverState, number> = { UNUSED: 0, USED: 1, EXPIRED: 2 }; // 아직 쓸 수 있는 것부터
+const compact = (text: string) => text.replace(/[\s-]/g, '').toUpperCase(); // 쿠폰 번호는 "sc004"·"SC 004"처럼 쳐도 찾게
+
 // 콕 면제권 현황 — 그 달에 쓸 수 있는 면제권을 누가 왜 받았고 썼는지. 팝업과 면제권 페이지가 같이 쓴다
 export function WaiverList() {
   const today = useMemo(todayKey, []);
@@ -467,7 +479,25 @@ export function WaiverList() {
       setCancelError(e instanceof ApiError ? e.message : '사용 취소에 실패했습니다.');
     }
   };
-  const usedCount = waivers?.filter((waiver) => waiver.usedDate).length ?? 0;
+  // 찾기 — 이름(초성 가능)이나 쿠폰 번호로 찾고 상태로 거른다. 달을 넘겨도 그대로 둔다(한 사람의 면제권을 달마다 볼 때)
+  const [query, setQuery] = useState('');
+  const [stateFilter, setStateFilter] = useState<WaiverState | 'ALL'>('ALL');
+  const stateOf = (waiver: IShuttleWaiver): WaiverState =>
+    waiver.usedDate ? 'USED' : waiver.validUntil < today ? 'EXPIRED' : 'UNUSED';
+  const q = query.trim();
+  const found = (waivers ?? []).filter(
+    (waiver) => matchesName(waiver.name, q) || (compact(q) !== '' && compact(waiver.couponNo ?? '').includes(compact(q))),
+  );
+  const stateCount = (key: WaiverState | 'ALL') => (key === 'ALL' ? found.length : found.filter((w) => stateOf(w) === key).length);
+  // 미사용 먼저, 그 안에서 이름순 — 한 사람의 여러 장이 붙어 보인다
+  const shown = found
+    .filter((waiver) => stateFilter === 'ALL' || stateOf(waiver) === stateFilter)
+    .sort(
+      (a, b) =>
+        STATE_ORDER[stateOf(a)] - STATE_ORDER[stateOf(b)] ||
+        a.name.localeCompare(b.name, 'ko') ||
+        a.validFrom.localeCompare(b.validFrom),
+    );
 
   return (
     <>
@@ -519,14 +549,40 @@ export function WaiverList() {
       )}
       {waivers && waivers.length > 0 && (
         <>
+          <ClearableInput
+            autoComplete="off"
+            enterKeyHint="search"
+            aria-label="이름이나 쿠폰 번호로 찾기"
+            placeholder="이름이나 쿠폰 번호로 찾기"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onClear={() => setQuery('')}
+            wrapperClassName="shrink-0"
+            className="h-11 rounded-xl border border-line bg-panel px-3 text-sm outline-none placeholder:text-faint focus:border-court"
+          />
+          <div className="flex shrink-0 gap-1.5">
+            {STATE_FILTERS.map(({ key, label }) => (
+              <button
+                key={key}
+                onClick={() => setStateFilter(key)}
+                aria-pressed={stateFilter === key}
+                className={`tap tabular h-9 min-w-0 flex-1 rounded-lg border px-1 text-xs font-medium whitespace-nowrap ${
+                  stateFilter === key ? 'border-court text-court' : 'border-line text-dim'
+                }`}
+              >
+                {label} {stateCount(key)}
+              </button>
+            ))}
+          </div>
           <p className="shrink-0 text-caption text-dim">
-            {waivers.length}장 중 {usedCount}장 사용 · 사용은 관제판에서 콕 확인할 때 기록해요. 잘못 기록했으면 사용 날짜를 두 번 눌러
-            취소하고, 기록을 놓쳤으면 미사용을 눌러 쓴 날을 고르세요
+            사용은 관제판에서 콕 확인할 때 기록해요. 잘못 기록했으면 사용 날짜를 두 번 눌러 취소하고, 기록을 놓쳤으면 미사용을 눌러 쓴
+            날을 고르세요
           </p>
+          {shown.length === 0 && <p className="py-6 text-center text-sm text-faint">찾는 면제권이 없어요</p>}
           <div className="flex flex-col gap-1.5">
-            {waivers.map((waiver) => {
+            {shown.map((waiver) => {
               const [, usedMonth, usedDay] = (waiver.usedDate ?? '').split('-').map(Number);
-              const expired = !waiver.usedDate && waiver.validUntil < today;
+              const expired = stateOf(waiver) === 'EXPIRED';
               return (
                 <div key={waiver.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-panel2 px-3 py-2 text-sm">
                   <span className="min-w-0 truncate font-medium">
