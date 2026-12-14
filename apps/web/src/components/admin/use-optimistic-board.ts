@@ -243,6 +243,10 @@ function overlayCourts(
   });
 }
 
+// 코트 추가를 누르자마자 보여 주는 코트 — 서버 코트 id가 오기 전 임시 id. 배정은 진짜 코트가 된 뒤에(보낼 id가 없다)
+const TEMP_COURT_PREFIX = 'temp-court:';
+export const isTempCourt = (id: string) => id.startsWith(TEMP_COURT_PREFIX);
+
 // 출석 추가를 누르자마자 보여 주는 줄 — 서버 출석 id가 오기 전 임시 id. 이 줄에선 콕 확인·취소를 못 한다(보낼 id가 없다)
 const TEMP_ATTENDANCE_PREFIX = 'temp-att:';
 export const isTempAttendance = (id: string) => id.startsWith(TEMP_ATTENDANCE_PREFIX);
@@ -360,10 +364,62 @@ export function useOptimisticBoard({
     const court = snapshot.courts.find((c) => c.id === id);
     return court !== undefined && court.ourTurn !== ourTurn;
   }, snapshot.courts);
-  const courts = useMemo(
-    () => overlayCourts(snapshot.courts, snapshot.games, optEnded, optAssign, optTurn),
-    [snapshot.courts, snapshot.games, optEnded, optAssign, optTurn],
+  // 코트 관리(추가·공유·번호 바꾸기·해제)도 누르자마자 — 코트 관리 창과 관제판 코트 카드가 같은 화면을 본다
+  const [optShared, sharedOpt] = useOptimisticMap<boolean>(
+    (id, v) => snapshot.courts.some((c) => c.id === id && c.isShared !== v),
+    snapshot.courts,
   );
+  const [optCourtNo, courtNoOpt] = useOptimisticMap<number>( // 번호 바꾸는 중
+    (id, no) => snapshot.courts.some((c) => c.id === id && c.courtNo !== no),
+    snapshot.courts,
+  );
+  const [optCourtGone, courtGoneOpt] = useOptimisticMap<true>((id) => snapshot.courts.some((c) => c.id === id), snapshot.courts);
+  const [optCourtNew, courtNewOpt] = useOptimisticMap<true>( // 추가하는 번호
+    (no) => !snapshot.courts.some((c) => String(c.courtNo) === no),
+    snapshot.courts,
+  );
+  const courts = useMemo(() => {
+    const base = overlayCourts(snapshot.courts, snapshot.games, optEnded, optAssign, optTurn);
+    if (optShared.size + optCourtNo.size + optCourtGone.size + optCourtNew.size === 0) return base;
+    const edited = base
+      .filter((c) => !optCourtGone.has(c.id))
+      .map((c) => ({ ...c, isShared: optShared.get(c.id) ?? c.isShared, courtNo: optCourtNo.get(c.id) ?? c.courtNo }));
+    const added = [...optCourtNew.keys()]
+      .filter((no) => !snapshot.courts.some((c) => String(c.courtNo) === no))
+      .map((no) => ({
+        id: `${TEMP_COURT_PREFIX}${no}`,
+        sessionId: session.id,
+        courtNo: Number(no),
+        status: 'IDLE' as const,
+        isShared: false,
+        ourTurn: true,
+      }));
+    return [...edited, ...added].sort((a, b) => a.courtNo - b.courtNo); // 서버 화면도 번호순
+  }, [snapshot.courts, snapshot.games, optEnded, optAssign, optTurn, optShared, optCourtNo, optCourtGone, optCourtNew, session.id]);
+  const courtEdit = useMemo(() => {
+    // 실패하면 되돌린다(알림은 runParallel)
+    const send = (request: () => Promise<unknown>, undo: () => void) => void runParallel(request).then((ok) => !ok && undo());
+    return {
+      add: (courtNo: number) => {
+        const key = String(courtNo);
+        courtNewOpt.set(key, true);
+        send(() => api(`/sessions/${session.id}/courts`, { method: 'POST', admin: true, body: { courtNo } }), () => courtNewOpt.remove(key));
+      },
+      setShared: (courtId: string, isShared: boolean) => {
+        sharedOpt.set(courtId, isShared);
+        send(() => api(`/courts/${courtId}/shared`, { method: 'PATCH', admin: true, body: { isShared } }), () => sharedOpt.remove(courtId));
+      },
+      // 잘못 등록한 번호 고치기 — 다른 코트가 쓰는 번호면 서버가 막고 이유를 알려 준다
+      renumber: (courtId: string, courtNo: number) => {
+        courtNoOpt.set(courtId, courtNo);
+        send(() => api(`/courts/${courtId}`, { method: 'PATCH', admin: true, body: { courtNo } }), () => courtNoOpt.remove(courtId));
+      },
+      remove: (courtId: string) => {
+        courtGoneOpt.set(courtId, true);
+        send(() => api(`/courts/${courtId}`, { method: 'DELETE', admin: true }), () => courtGoneOpt.remove(courtId));
+      },
+    };
+  }, [session.id, runParallel, courtNewOpt, sharedOpt, courtNoOpt, courtGoneOpt]);
   const setCourtTurn = useCallback(
     (courtId: string, ourTurn: boolean) => {
       turnOpt.set(courtId, ourTurn);
@@ -615,7 +671,7 @@ export function useOptimisticBoard({
   );
   const assignToCourt = useCallback(
     (gameId: string, courtId: string) => {
-      if (optAssign.has(gameId)) return; // 이미 누른 조합
+      if (optAssign.has(gameId) || isTempCourt(courtId)) return; // 이미 누른 조합 · 아직 추가 중인 코트
       const temp = gameId.startsWith(TEMP_GAME_PREFIX);
       if (temp && !tempReal.current.has(gameId)) return;
       const value = { courtId, startedAt: new Date().toISOString() };
@@ -945,7 +1001,7 @@ export function useOptimisticBoard({
     [snapshot.attendances, queuedGames, assignToCourt, slotActions, startGame, patchGames],
   );
   const idleCourts = useMemo(
-    () => courts.filter((c) => !playingByCourt.has(c.id)),
+    () => courts.filter((c) => !playingByCourt.has(c.id) && !isTempCourt(c.id)), // 추가 중인 코트엔 아직 못 넣는다
     [courts, playingByCourt],
   );
   // [빈 코트 채우기]로 들어갈 조합과 코트 — 서버 fillCourts와 같은 규칙(코트 번호순, 공유 코트는 우리 차례만, 게임 중인 사람이 든 조합은 건너뜀)
@@ -1172,6 +1228,8 @@ export function useOptimisticBoard({
     fillNotice,
     optCreated,
     setCourtTurn,
+    courtEdit,
+    renumberingCourts: optCourtNo,
     endGame,
     patchGames,
     replacePlayers,

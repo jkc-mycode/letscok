@@ -5,6 +5,7 @@ import { useDropTarget } from '@/components/board-dnd';
 import { MotionCard } from '@/components/motion-card';
 import { BoardSlots, SlotActions, gameRef } from '@/components/admin/board-slots';
 import { ElapsedText, MoreButton } from '@/components/admin/board-ui';
+import { isTempCourt } from '@/components/admin/use-optimistic-board';
 import { ConfirmButton } from '@/components/confirm-button';
 
 // 게임 중 코트 카드
@@ -81,7 +82,9 @@ export function CourtCard({
             {court.courtNo}번 코트 {court.isShared && <SharedBadge />}
           </span>
           <span className="text-caption text-faint">
-            {courtDrop.dragging
+            {isTempCourt(court.id)
+              ? '추가하는 중…'
+              : courtDrop.dragging
               ? '여기에 놓으면 배정'
               : court.isShared
                 ? '렛츠콕 차례 — 대기 조합에서 배정'

@@ -1,83 +1,48 @@
 'use client';
 
 import { ICourt, IGame } from '@letscok/shared-types';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { isTempCourt } from '@/components/admin/use-optimistic-board';
 import { ConfirmButton } from '@/components/confirm-button';
 import { Sheet } from '@/components/sheet';
-import { api } from '@/lib/api';
-import { useOptimisticMap } from '@/lib/use-optimistic-map';
 
 // 코트 관리(추가·공유·번호 바꾸기·해제)와 코트 고르기 시트(배정·옮기기)
 
+// 누르자마자 반영은 보드(useOptimisticBoard)가 한다 — 여기 courts는 이미 누른 값이 덧씌워진 화면이라 관제판 코트 카드와 같이 바뀐다
 export function CourtsManager({
-  sessionId,
   courts,
   playingByCourt,
-  runParallel,
+  edit,
+  renumbering,
   onClose,
 }: {
-  sessionId: string;
-  courts: ICourt[];
+  courts: ICourt[]; // 추가하는 중인 코트(임시 id) 포함
   playingByCourt: Map<string, IGame>;
-  runParallel: (a: () => Promise<unknown>) => Promise<boolean>;
+  edit: {
+    add: (courtNo: number) => void;
+    setShared: (courtId: string, isShared: boolean) => void;
+    renumber: (courtId: string, courtNo: number) => void;
+    remove: (courtId: string) => void;
+  };
+  renumbering: Map<string, number>; // 번호 바꾸는 중인 코트 — 끝날 때까지 다시 못 고친다
   onClose: () => void;
 }) {
   const [courtNo, setCourtNo] = useState('');
-  // 누르자마자 반영 — 서버 응답·화면 새로고침(두 번 오감)을 기다리면 느리고, 공통 잠금 때문에 다른 버튼도 막혔다.
-  // 서버 화면에 실리면 표시를 지우고, 실패하면 되돌린다(알림은 runParallel)
-  const [sharedOverride, sharedOpt] = useOptimisticMap<boolean>(
-    (id, v) => courts.some((c) => c.id === id && c.isShared !== v),
-    courts,
-  );
-  const [removing, removingOpt] = useOptimisticMap<true>((id) => courts.some((c) => c.id === id), courts);
-  const [adding, setAdding] = useState<number[]>([]);
-  const [numberOverride, numberOpt] = useOptimisticMap<number>( // 번호 바꾸는 중
-    (id, no) => courts.some((c) => c.id === id && c.courtNo !== no),
-    courts,
-  );
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null); // 번호를 눌러 고치는 줄
-  useEffect(() => {
-    setAdding((prev) => {
-      const next = prev.filter((no) => !courts.some((c) => c.courtNo === no));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [courts]);
-  const view = courts
-    .filter((c) => !removing.has(c.id))
-    .map((c) => (sharedOverride.has(c.id) ? { ...c, isShared: sharedOverride.get(c.id)! } : c))
-    .map((c) => (numberOverride.has(c.id) ? { ...c, courtNo: numberOverride.get(c.id)! } : c));
+  const view = courts.filter((c) => !isTempCourt(c.id));
+  const adding = courts.filter((c) => isTempCourt(c.id));
 
   const add = () => {
     const no = Number(courtNo);
-    if (!no || adding.includes(no)) return;
+    if (!no || courts.some((c) => isTempCourt(c.id) && c.courtNo === no)) return;
     setCourtNo('');
-    setAdding((prev) => [...prev, no]);
-    void runParallel(() => api(`/sessions/${sessionId}/courts`, { method: 'POST', admin: true, body: { courtNo: no } })).then(
-      (ok) => !ok && setAdding((prev) => prev.filter((n) => n !== no)),
-    );
+    edit.add(no);
   };
-  const toggleShared = (court: ICourt) => {
-    const isShared = !court.isShared;
-    sharedOpt.set(court.id, isShared);
-    void runParallel(() => api(`/courts/${court.id}/shared`, { method: 'PATCH', admin: true, body: { isShared } })).then(
-      (ok) => !ok && sharedOpt.remove(court.id),
-    );
-  };
-  // 잘못 등록한 번호 고치기 — 다른 코트가 쓰는 번호면 서버가 막고 이유를 알려 준다
   const renumber = (court: ICourt, value: string) => {
     setEditing(null);
     const no = Number(value);
     if (!no || no === court.courtNo) return;
-    numberOpt.set(court.id, no);
-    void runParallel(() => api(`/courts/${court.id}`, { method: 'PATCH', admin: true, body: { courtNo: no } })).then(
-      (ok) => !ok && numberOpt.remove(court.id),
-    );
-  };
-  const remove = (court: ICourt) => {
-    removingOpt.set(court.id, true);
-    void runParallel(() => api(`/courts/${court.id}`, { method: 'DELETE', admin: true })).then(
-      (ok) => !ok && removingOpt.remove(court.id),
-    );
+    edit.renumber(court.id, no);
   };
 
   return (
@@ -144,7 +109,7 @@ export function CourtsManager({
           >
             <button
               onClick={() => setEditing({ id: court.id, value: String(court.courtNo) })}
-              disabled={numberOverride.has(court.id)}
+              disabled={renumbering.has(court.id)}
               title="번호 바꾸기"
               className="tap font-bold underline decoration-dotted underline-offset-4 disabled:opacity-60"
             >
@@ -153,7 +118,7 @@ export function CourtsManager({
             {inGame && <span className="text-xs text-coral">게임 중</span>}
             {/* 공유 토글 — 다른 모임과 콕 걸고 번갈아 쓰는 코트. 게임 중에도 전환 가능(치는 도중 공유가 시작되기도) */}
             <button
-              onClick={() => toggleShared(court)}
+              onClick={() => edit.setShared(court.id, !court.isShared)}
               title="다른 모임과 번갈아 쓰는 코트 지정/해제"
               className={`ml-auto h-9 rounded-lg border px-3 text-xs font-medium ${
                 court.isShared ? 'border-sky/50 bg-sky/15 text-sky' : 'border-line text-dim'
@@ -174,7 +139,7 @@ export function CourtsManager({
               <ConfirmButton
                 label="해제"
                 title="코트 해제"
-                onConfirm={() => remove(court)}
+                onConfirm={() => edit.remove(court.id)}
                 className="h-9 rounded-lg px-3 text-xs"
                 idleCls="bg-panel2 text-dim"
               />
@@ -183,14 +148,12 @@ export function CourtsManager({
         );
       })}
       {/* 추가 중 — 서버 응답 전에도 바로 보이게(응답이 오면 진짜 코트 줄로 바뀐다) */}
-      {adding
-        .filter((no) => !courts.some((c) => c.courtNo === no))
-        .map((no) => (
-          <div key={`adding-${no}`} className="flex items-center gap-2 rounded-xl bg-panel2 p-3 opacity-70">
-            <span className="font-bold">{no}번 코트</span>
-            <span className="ml-auto text-xs text-dim">추가하는 중…</span>
-          </div>
-        ))}
+      {adding.map((court) => (
+        <div key={court.id} className="flex items-center gap-2 rounded-xl bg-panel2 p-3 opacity-70">
+          <span className="font-bold">{court.courtNo}번 코트</span>
+          <span className="ml-auto text-xs text-dim">추가하는 중…</span>
+        </div>
+      ))}
     </Sheet>
   );
 }

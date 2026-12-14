@@ -402,6 +402,8 @@ function BoardBody({
     fillNotice,
     optCreated,
     setCourtTurn,
+    courtEdit,
+    renumberingCourts,
     endGame,
     patchGames,
     replacePlayers,
@@ -846,10 +848,10 @@ function BoardBody({
         {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
         {courtsOpen && (
           <CourtsManager
-            sessionId={session.id}
             courts={courts}
             playingByCourt={playingByCourt}
-            runParallel={runParallel}
+            edit={courtEdit}
+            renumbering={renumberingCourts}
             onClose={() => setCourtsOpen(false)}
           />
         )}
