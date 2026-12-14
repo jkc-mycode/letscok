@@ -9,6 +9,7 @@ const realtimeStub = {
   broadcastSnapshot: () => undefined,
   broadcastSessionClosed: () => undefined,
   broadcastOpenSessions: async () => undefined,
+  notifyDataChanged: () => undefined,
   buildSnapshot: async (id: string) => ({ session: { id } }), // 어느 모임을 골랐는지만 본다
 } as unknown as RealtimeService;
 

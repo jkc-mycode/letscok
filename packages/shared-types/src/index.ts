@@ -1118,6 +1118,7 @@ export type SocketEvent = (typeof SocketEvents)[keyof typeof SocketEvents];
 export const LiveTopic = {
   ENTRY_FEE: 'entryFee', // 입장비 창
   WAIVERS: 'waivers', // 면제권 현황과 모임원 수정 화면의 면제권 목록
+  SESSIONS: 'sessions', // 모임이 열렸다 — 열린 모임이 없어 어느 방에도 들지 못한 "모임 전" 화면용
 } as const;
 export type LiveTopic = (typeof LiveTopic)[keyof typeof LiveTopic];
 

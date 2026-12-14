@@ -4,7 +4,9 @@
 // (운영진 보드와 모임원 화면이 공유하는 훅. 재연결 시에도 REST 재조회 → 같은 경로로 복구)
 
 import {
+  IDataChangedPayload,
   ISessionSnapshot,
+  LiveTopic,
   SocketClientEvents,
   SocketEvents,
 } from '@letscok/shared-types';
@@ -108,6 +110,10 @@ export function useSnapshot({ byMember = false, prefer = null }: { byMember?: bo
     });
     socket.on(SocketEvents.MEMOS_CHANGED, () => setMemosVersion((v) => v + 1));
     socket.on(SocketEvents.WAIVERS_CHANGED, () => setWaiversVersion((v) => v + 1));
+    // 열린 모임이 없으면 들어갈 방이 없어 현황을 받지 못한다 — 다른 기기가 모임을 열면 "모임 전" 화면이 다시 읽는다
+    socket.on(SocketEvents.DATA_CHANGED, (payload?: IDataChangedPayload) => {
+      if (payload?.topic === LiveTopic.SESSIONS && !sessionIdRef.current) void refetch();
+    });
     // 동시에 연 다른 모임이 남아 있을 수 있어 바로 "모임 전"으로 두지 않고 다시 읽는다(없으면 404 → 모임 전)
     socket.on(SocketEvents.SESSION_CLOSED, (payload?: { sessionId?: string }) => {
       if (payload?.sessionId && payload.sessionId !== sessionIdRef.current) return;

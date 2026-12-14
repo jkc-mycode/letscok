@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { IClosedTodayResponse, ISession, ISessionSnapshot } from '@letscok/shared-types';
+import { IClosedTodayResponse, ISession, ISessionSnapshot, LiveTopic } from '@letscok/shared-types';
 import { toSessionResponse } from '../common/mappers/entity.mappers';
 import { generateCheckInCode } from '../common/utils/code.util';
 import { todayKst } from '../common/utils/date.util';
@@ -136,6 +136,7 @@ export class SessionsService {
 
     if (result.reopened) this.realtime.broadcastSnapshot(result.session.id); // 종료 화면을 보던 클라이언트 복귀용
     if (result.alongside) void this.realtime.broadcastOpenSessions(); // 먼저 연 모임 화면에 전환 칩이 생기게
+    this.realtime.notifyDataChanged(LiveTopic.SESSIONS); // "모임 전" 화면을 보던 다른 기기가 방금 열린 모임을 읽게
     return toSessionResponse(result.session);
   }
 
