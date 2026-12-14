@@ -54,9 +54,10 @@ import { firstFreeSlot, useOptimisticBoard } from '@/components/admin/use-optimi
 
 const sessionWaiversPath = (sessionId: string) => `/sessions/${sessionId}/waivers`;
 // 한 사람이 여러 장을 가질 수 있어 출석별로 묶는다
+// 대기 면제권은 뺀다 — 콕과 무관한 쿠폰(소모임 참석 대기 건너뛰기)이라 콕 확인 줄에 보이면 콕 면제로 오해한다. 사용 기록은 콕 면제권 화면에서
 function groupWaivers(list: ISessionWaiver[]) {
   const byAttendance = new Map<string, ISessionWaiver[]>();
-  for (const waiver of list) byAttendance.set(waiver.attendanceId, [...(byAttendance.get(waiver.attendanceId) ?? []), waiver]);
+  for (const waiver of list.filter((w) => w.kind !== 'WAIT')) byAttendance.set(waiver.attendanceId, [...(byAttendance.get(waiver.attendanceId) ?? []), waiver]);
   return byAttendance;
 }
 
