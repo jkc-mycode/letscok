@@ -349,8 +349,21 @@ function WaiverGrantPanel({ today, onGranted, onClose }: { today: string; onGran
   );
 }
 
-// 콕 면제권 현황 — 그 달에 쓸 수 있는 면제권을 누가 왜 받았고 썼는지
+// 콕 면제권 현황 팝업 — 랭킹과 대회 화면에서 화면을 떠나지 않고 연다
 export function WaiverListSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <Sheet
+      ariaLabel="콕 면제권"
+      onClose={onClose}
+      header={<h2 className="shrink-0 text-lg font-bold whitespace-nowrap text-court">콕 면제권</h2>}
+    >
+      <WaiverList />
+    </Sheet>
+  );
+}
+
+// 콕 면제권 현황 — 그 달에 쓸 수 있는 면제권을 누가 왜 받았고 썼는지. 팝업과 면제권 페이지가 같이 쓴다
+export function WaiverList() {
   const today = useMemo(todayKey, []);
   const [view, setView] = useState<MonthView>(() => {
     const [year, month] = today.split('-').map(Number);
@@ -433,11 +446,7 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
   const usedCount = waivers?.filter((waiver) => waiver.usedDate).length ?? 0;
 
   return (
-    <Sheet
-      ariaLabel="콕 면제권"
-      onClose={onClose}
-      header={<h2 className="shrink-0 text-lg font-bold whitespace-nowrap text-court">콕 면제권</h2>}
-    >
+    <>
       <div className="flex shrink-0 items-center justify-between">
         <button onClick={() => setView((v) => shiftMonth(v, -1))} aria-label="이전 달" className="h-11 w-11 rounded-xl bg-panel2 text-dim">
           ‹
@@ -561,6 +570,6 @@ export function WaiverListSheet({ onClose }: { onClose: () => void }) {
           </div>
         </>
       )}
-    </Sheet>
+    </>
   );
 }

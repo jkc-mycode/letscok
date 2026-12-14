@@ -619,6 +619,13 @@ function BoardBody({
       onClick: () => router.push('/admin/tournament'),
     },
     {
+      key: 'waivers',
+      label: '면제권',
+      // 지난 기록의 랭킹 안에만 있어 찾기 어려웠다 — 모임 중에 바로 가게 둔다(지난 기록처럼 시트를 닫지 않고 이동)
+      keepMenuOpen: true,
+      onClick: () => router.push('/admin/waivers'),
+    },
+    {
       key: 'members',
       label: '모임원 관리',
       onClick: () => setMembersOpen(true),
