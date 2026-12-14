@@ -1110,8 +1110,19 @@ export const SocketEvents = {
   MEMOS_CHANGED: 'memos.changed', // payload 없음 — 운영 메모가 바뀌었다는 신호만(내용은 운영진이 /memos로 다시 읽는다)
   WAIVERS_CHANGED: 'waivers.changed', // payload 없음 — 면제권 사용이 바뀌었다는 신호만(내용은 운영진이 다시 읽는다)
   TOURNAMENT_CHANGED: 'tournament.changed', // payload 없음 — 대회가 바뀌었다는 신호만. 방 구분 없이 모든 연결에 보내고, 받은 화면이 다시 읽는다
+  DATA_CHANGED: 'data.changed', // payload: IDataChangedPayload — 모임 방과 무관한 운영진 화면용. 무엇이 바뀌었는지만 알리고, 그 화면이 다시 읽는다
 } as const;
 export type SocketEvent = (typeof SocketEvents)[keyof typeof SocketEvents];
+
+// 바뀐 것의 종류 — 현황(스냅샷)에 실리지 않아 열어 둔 창이 낡는 운영진 화면들
+export const LiveTopic = {
+  ENTRY_FEE: 'entryFee', // 입장비 창
+} as const;
+export type LiveTopic = (typeof LiveTopic)[keyof typeof LiveTopic];
+
+export interface IDataChangedPayload {
+  topic: LiveTopic;
+}
 
 // 클라이언트 → 서버: 세션 룸 입장
 export const SocketClientEvents = {

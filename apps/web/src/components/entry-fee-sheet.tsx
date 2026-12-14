@@ -1,11 +1,12 @@
 'use client';
 
-import { IEntryFee, ISetEntryMembersDto, IUpdateEntryFeeDto } from '@letscok/shared-types';
+import { IEntryFee, ISetEntryMembersDto, IUpdateEntryFeeDto, LiveTopic } from '@letscok/shared-types';
 import { useEffect, useState } from 'react';
 import { GuestMark } from '@/components/badges';
 import { Sheet } from '@/components/sheet';
 import { api, ApiError } from '@/lib/api';
 import { useCopy } from '@/lib/use-copy';
+import { useLiveRefresh } from '@/lib/use-live-refresh';
 
 // 오늘의 입장비 — 한 사람이 체육관에 몰아서 내고 나머지가 계좌로 보낸다. 운영진이 입금 내역을 보고 체크한다
 // 다 같이 한 사람에게 내는 게 아니라(각자 내는 사람도 있다) 출석자 중 [명단에서 고르기]로 넣은 사람만 목록에 든다
@@ -55,6 +56,16 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
   const dirty =
     saved !== null &&
     (saved.feeText !== form.feeText || saved.payeeId !== form.payeeId || saved.account.trim() !== form.account.trim());
+
+  // 다른 운영진이 체크하거나 목록을 바꾸면 다시 읽는다 — 금액이나 계좌를 고치는 중이면 입력칸은 그대로 둔다
+  useLiveRefresh(LiveTopic.ENTRY_FEE, () => {
+    api<IEntryFee>(`/sessions/${sessionId}/entry-fee`, { admin: true })
+      .then((result) => {
+        setData(result);
+        if (!dirty) setForm(toForm(result));
+      })
+      .catch(() => undefined);
+  });
 
   const save = async () => {
     if (!dirty || saving) return;

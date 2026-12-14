@@ -1,7 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { IEntryFee } from '@letscok/shared-types';
+import { IEntryFee, LiveTopic } from '@letscok/shared-types';
 import { toDateString } from '../common/utils/date.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { SetEntryMembersDto, SetEntryPaidDto, UpdateEntryFeeDto } from './dto/entry-fee.dto';
 
 // 오늘의 입장비 — 한 사람이 몰아서 내고 나머지가 송금, 운영진이 받은 사람을 체크한다
@@ -9,7 +10,10 @@ import { SetEntryMembersDto, SetEntryPaidDto, UpdateEntryFeeDto } from './dto/en
 // 모임이 끝난 뒤에도 늦게 보낸 사람을 체크할 수 있게 모임 상태는 보지 않는다. 퇴장한 사람도 왔던 사람이라 포함
 @Injectable()
 export class EntryFeesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
+  ) {}
 
   async get(sessionId: string): Promise<IEntryFee> {
     const session = await this.prisma.session.findUnique({
@@ -82,6 +86,7 @@ export class EntryFeesService {
         ? [this.prisma.attendance.update({ where: { id: dto.payeeAttendanceId }, data: { entryIncluded: true } })]
         : []),
     ]);
+    this.realtime.notifyDataChanged(LiveTopic.ENTRY_FEE);
     return this.get(sessionId);
   }
 
@@ -102,6 +107,7 @@ export class EntryFeesService {
       where: { id: { in: ids }, sessionId },
       data: dto.included ? { entryIncluded: true } : { entryIncluded: false, entryPaidAt: null },
     });
+    this.realtime.notifyDataChanged(LiveTopic.ENTRY_FEE);
     return this.get(sessionId);
   }
 
@@ -112,6 +118,7 @@ export class EntryFeesService {
       where: { id: attendanceId },
       data: { entryPaidAt: dto.paid ? (attendance.entryPaidAt ?? new Date()) : null },
     });
+    this.realtime.notifyDataChanged(LiveTopic.ENTRY_FEE);
     return this.get(attendance.sessionId);
   }
 }

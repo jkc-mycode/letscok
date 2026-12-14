@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, OnModuleDestroy } from '@nestjs/common';
-import { IAttendance, ISessionSnapshot } from '@letscok/shared-types';
+import { IAttendance, ISessionSnapshot, LiveTopic } from '@letscok/shared-types';
 import {
   toAttendanceResponse,
   toCourtResponse,
@@ -92,6 +92,11 @@ export class RealtimeService implements OnModuleDestroy {
   // 대회가 바뀌었다는 신호만 — 받은 화면이 대회 현황을 다시 읽는다
   notifyTournamentChanged(): void {
     this.gateway.emitTournamentChanged();
+  }
+
+  // 현황에 실리지 않는 운영진 화면(입장비 창 등)이 바뀌었다는 신호만 — 열어 둔 다른 기기의 화면이 다시 읽는다
+  notifyDataChanged(topic: LiveTopic): void {
+    this.gateway.emitDataChanged({ topic });
   }
 
   // 변경을 일으킨 서비스가 응답을 지연시키지 않도록 fire-and-forget으로 호출한다

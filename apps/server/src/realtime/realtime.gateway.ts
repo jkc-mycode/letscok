@@ -6,6 +6,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import {
+  IDataChangedPayload,
   IJoinSessionPayload,
   ISessionSnapshot,
   SocketClientEvents,
@@ -71,6 +72,11 @@ export class RealtimeGateway {
   // 대회는 모임 방과 무관 — 연결된 모든 화면에 신호만 보낸다(대회 화면만 듣고 다시 읽는다)
   emitTournamentChanged(): void {
     this.server.emit(SocketEvents.TOURNAMENT_CHANGED);
+  }
+
+  // 모임 방 밖에서도 여는 운영진 화면용 — 내용 없이 종류만 모든 연결에 보낸다(듣는 화면만 다시 읽는다)
+  emitDataChanged(payload: IDataChangedPayload): void {
+    this.server.emit(SocketEvents.DATA_CHANGED, payload);
   }
 
   emitSessionClosed(sessionId: string): void {

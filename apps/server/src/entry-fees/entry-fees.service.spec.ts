@@ -1,9 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { EntryFeesService } from './entry-fees.service';
 
 const prisma = new PrismaService();
-const service = new EntryFeesService(prisma);
+const realtime = { notifyDataChanged: () => undefined } as unknown as RealtimeService;
+const service = new EntryFeesService(prisma, realtime);
 let seq = 0;
 
 async function seedSession(date = '2026-01-08') {
