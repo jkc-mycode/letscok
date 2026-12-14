@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { GuestMark } from '@/components/badges';
 import { Sheet } from '@/components/sheet';
 import { api, ApiError } from '@/lib/api';
+import { peekApi, rememberApi } from '@/lib/use-api-query';
 import { useCopy } from '@/lib/use-copy';
 import { useLiveRefresh } from '@/lib/use-live-refresh';
 
@@ -27,9 +28,14 @@ const toForm = (data: IEntryFee): Form => ({
   account: data.account ?? '',
 });
 
+export const entryFeePath = (sessionId: string) => `/sessions/${sessionId}/entry-fee`; // 관제판이 미리 받아 둘 때도 같은 주소
+const sameForm = (a: Form, b: Form) => a.feeText === b.feeText && a.payeeId === b.payeeId && a.account === b.account;
+
 export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
-  const [data, setData] = useState<IEntryFee | null>(null);
-  const [form, setForm] = useState<Form>({ feeText: '', payeeId: '', account: '' });
+  // 지난번에 받은(또는 관제판이 미리 받아 둔) 내용을 먼저 보여 주고 새로 받는다 — 열 때마다 '불러오는 중'을 보지 않게
+  const [seen] = useState(() => peekApi<IEntryFee>(entryFeePath(sessionId)));
+  const [data, setData] = useState<IEntryFee | null>(seen);
+  const [form, setForm] = useState<Form>(seen ? toForm(seen) : { feeText: '', payeeId: '', account: '' });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false); // 저장 요청이 가 있는 동안 — 화면은 이미 저장된 것으로 보여 주고, 또 누르는 것만 막는다
@@ -41,17 +47,21 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
 
   useEffect(() => {
     let alive = true;
-    api<IEntryFee>(`/sessions/${sessionId}/entry-fee`, { admin: true })
+    api<IEntryFee>(entryFeePath(sessionId), { admin: true })
       .then((result) => {
         if (!alive) return;
         setData(result);
-        setForm(toForm(result));
+        // 먼저 보여 준 내용에서 그 사이 입력칸을 고쳤으면 그대로 둔다
+        setForm((prev) => (seen && !sameForm(prev, toForm(seen)) ? prev : toForm(result)));
       })
-      .catch((e) => alive && setLoadError(e instanceof ApiError ? e.message : '입장비를 불러오지 못했어요.'));
+      .catch((e) => alive && !seen && setLoadError(e instanceof ApiError ? e.message : '입장비를 불러오지 못했어요.'));
     return () => {
       alive = false;
     };
-  }, [sessionId]);
+  }, [sessionId, seen]);
+  useEffect(() => {
+    if (data) rememberApi(entryFeePath(sessionId), data);
+  }, [data, sessionId]);
 
   const saved = data ? toForm(data) : null;
   const dirty =

@@ -10,13 +10,14 @@ import { BoardDnd, TEMP_GAME_PREFIX, useBoardDragEnabled } from '@/components/bo
 import { CommandSheet } from '@/components/command-sheet';
 import { ConnectionError } from '@/components/connection-error';
 import { SessionReportModal } from '@/components/session-report-modal';
-import { EntryFeeSheet } from '@/components/entry-fee-sheet';
+import { EntryFeeSheet, entryFeePath } from '@/components/entry-fee-sheet';
 import { SettlementModal } from '@/components/settlement-modal';
 import { ExitGuard } from '@/components/exit-guard';
 import { buildSameNameTags, SameNameTagsProvider, Toast } from '@/components/badges';
 import { InstallPrompt } from '@/components/install-prompt';
 import { LogoLoader } from '@/components/logo-loader';
 import { api, ApiError } from '@/lib/api';
+import { prefetchApi } from '@/lib/use-api-query';
 import { isFullGame, overlappingAttendanceIds } from '@/lib/game-view';
 import { useSnapshot } from '@/lib/use-snapshot';
 import { ToastState, useToast } from '@/lib/use-toast';
@@ -24,10 +25,10 @@ import { MembersManagerModal } from '@/components/admin/members-manager';
 import { ManualCheckInModal } from '@/components/admin/manual-check-in';
 import { RecommendModal } from '@/components/admin/recommend-sheet';
 import { CourtPickSheet, CourtsManager } from '@/components/admin/courts-manager';
-import { TodayGamesModal } from '@/components/admin/today-games';
+import { TodayGamesModal, todayGamesPath } from '@/components/admin/today-games';
 import { HelpModal } from '@/components/admin/help-sheet';
 import { AnotherSessionSheet } from '@/components/admin/another-session';
-import { CheckInCodeModal } from '@/components/admin/check-in-code';
+import { CHECK_IN_CODE_PATH, CheckInCodeModal } from '@/components/admin/check-in-code';
 import { sessionName } from '@/components/session-switcher';
 import { BoardHeader, MobileTabBar, MoreMenuSheet, useTabSwipe, type MoreAction } from '@/components/admin/board-chrome';
 import { CourtsZone, QueueZone, RosterZone } from '@/components/admin/board-zones';
@@ -424,6 +425,10 @@ function BoardBody({
     slotTempOf,
     addRecommended,
   } = useOptimisticBoard({ snapshot, run, runParallel, showToast, hideToast });
+  // 자주 여는 창(입장비·게임 기록·입장 코드)의 내용을 미리 받아 둔다 — 처음 열 때도 내용이 바로 보이게(창은 열면서 새로 받는다)
+  useEffect(() => {
+    [entryFeePath(session.id), todayGamesPath(session.id), CHECK_IN_CODE_PATH].forEach(prefetchApi);
+  }, [session.id]);
   // 콕 면제권 — 현황에는 없는 운영진 전용 정보라 따로 읽는다. 출석한 사람이 바뀌거나 다른 기기가 사용 처리하면 다시 읽는다
   const [waivers, setWaivers] = useState<Map<string, ISessionWaiver[]>>(() => new Map());
   const [waiversTick, setWaiversTick] = useState(0);

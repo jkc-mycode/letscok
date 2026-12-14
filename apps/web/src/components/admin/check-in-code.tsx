@@ -8,10 +8,12 @@ import { useApiQuery } from '@/lib/use-api-query';
 
 // 입장 코드 보기·바꾸기
 
+export const CHECK_IN_CODE_PATH = '/sessions/current/checkin-code'; // 관제판이 미리 받아 둘 때도 같은 주소
+
 // 모임원이 /checkin에서 입력하는 코드 — 소모임 공지사항의 작성월일(MMDD)에 맞춰 운영진이 관리
 // 코드는 운영진 전용 엔드포인트에서 취득(공개 스냅샷엔 없음)
 export function CheckInCodeModal({ onClose }: { onClose: () => void }) {
-  const { data, error, setData } = useApiQuery<ICheckInCodeResponse>('/sessions/current/checkin-code', '코드를 불러오지 못했습니다.');
+  const { data, error, setData } = useApiQuery<ICheckInCodeResponse>(CHECK_IN_CODE_PATH, '코드를 불러오지 못했습니다.', { keep: true });
   const code = data ? data.code : undefined; // undefined=로딩, null=코드없음
 
   return (

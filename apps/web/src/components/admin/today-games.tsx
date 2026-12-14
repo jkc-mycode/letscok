@@ -7,12 +7,15 @@ import { ClearableInput } from '@/components/clearable-input';
 import { GradeBadge } from '@/components/badges';
 import { useLongPress } from '@/components/admin/board-ui';
 import { api, ApiError } from '@/lib/api';
+import { peekApi, rememberApi } from '@/lib/use-api-query';
 
 // 오늘 게임 기록 — 끝난 게임 목록
 
 // 완료(FINISHED) 게임만 — 진행 중은 코트 구역에 이미 보이므로 중복 노출 안 함
 // 서버는 히스토리 상세 API 재사용 (OPEN 세션에도 동작, 별도 엔드포인트 안 만듦)
 // 줄을 길게 누르면 확인 창에서 코트를 골라 게임 중으로 되돌린다(시작 시각 그대로) — 종료 직후 [되돌리기] 알림을 놓쳤을 때
+export const todayGamesPath = (sessionId: string) => `/history/sessions/${sessionId}`; // 관제판이 미리 받아 둘 때도 같은 주소
+
 export function TodayGamesModal({
   sessionId,
   snapshot,
@@ -25,15 +28,16 @@ export function TodayGamesModal({
   onReopen: (game: GameItem, court: { id: string; courtNo: number }) => void;
 }) {
   const [pending, setPending] = useState<GameItem | null>(null); // 길게 눌러 확인 중인 게임
-  const [detail, setDetail] = useState<IHistorySessionDetail | null>(null);
+  // 지난번에 받은 기록을 먼저 보여 주고 새로 받는다 — 열 때마다 '불러오는 중'을 보지 않게
+  const [detail, setDetail] = useState<IHistorySessionDetail | null>(() => peekApi<IHistorySessionDetail>(todayGamesPath(sessionId)));
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
 
   const load = useCallback(async () => {
     try {
-      setDetail(
-        await api<IHistorySessionDetail>(`/history/sessions/${sessionId}`, { admin: true }),
-      );
+      const result = await api<IHistorySessionDetail>(todayGamesPath(sessionId), { admin: true });
+      rememberApi(todayGamesPath(sessionId), result);
+      setDetail(result);
       setError(null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '게임 기록을 불러오지 못했습니다.');
