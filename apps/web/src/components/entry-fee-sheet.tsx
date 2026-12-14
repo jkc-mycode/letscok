@@ -32,7 +32,8 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
   const [form, setForm] = useState<Form>({ feeText: '', payeeId: '', account: '' });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(false); // 저장 요청이 가 있는 동안 — 화면은 이미 저장된 것으로 보여 주고, 또 누르는 것만 막는다
+  const [adding, setAdding] = useState<Set<string>>(new Set()); // 방금 넣은 사람 — 응답 전에도 목록에 보여 준다
   // 누른 체크 — 서버 응답이 같은 값으로 오면 지운다(실패하면 되돌림)
   const [pending, setPending] = useState<Map<string, boolean>>(new Map());
   const [removing, setRemoving] = useState<Set<string>>(new Set()); // ✕ 누른 사람 — 응답 전에도 목록에서 감춘다
@@ -71,16 +72,19 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
     if (!dirty || saving) return;
     setSaving(true);
     setError(null);
+    const body: IUpdateEntryFeeDto = {
+      fee: form.feeText ? Number(form.feeText) : null,
+      payeeAttendanceId: form.payeeId || null,
+      account: form.account.trim() || null,
+    };
+    // 누르자마자 저장된 것으로 보여 준다 — 실패하면 앞의 값으로 되돌려 버튼이 다시 [저장]이 된다(적은 글은 입력칸에 그대로)
+    const before = data && { fee: data.fee, payeeAttendanceId: data.payeeAttendanceId, account: data.account };
+    setData((prev) => prev && { ...prev, fee: body.fee ?? null, payeeAttendanceId: body.payeeAttendanceId ?? null, account: body.account ?? null });
     try {
-      const body: IUpdateEntryFeeDto = {
-        fee: form.feeText ? Number(form.feeText) : null,
-        payeeAttendanceId: form.payeeId || null,
-        account: form.account.trim() || null,
-      };
-      const result = await api<IEntryFee>(`/sessions/${sessionId}/entry-fee`, { method: 'PUT', admin: true, body });
-      setData(result);
-      setForm(toForm(result));
+      // 응답이 오는 사이 입력칸을 또 고쳤을 수 있어 입력칸은 건드리지 않는다
+      setData(await api<IEntryFee>(`/sessions/${sessionId}/entry-fee`, { method: 'PUT', admin: true, body }));
     } catch (e) {
+      setData((prev) => prev && before && { ...prev, ...before });
       setError(e instanceof ApiError ? e.message : '저장하지 못했어요.');
     } finally {
       setSaving(false);
@@ -139,6 +143,17 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
       return false;
     }
   };
+  // 넣기는 고르자마자 목록에 보여 준다 — 실패하면 목록에서 다시 빠지고 이유가 뜬다
+  const addMembers = (attendanceIds: string[]) => {
+    setAdding((prev) => new Set([...prev, ...attendanceIds]));
+    void setMembers({ attendanceIds, included: true }).then(() =>
+      setAdding((prev) => {
+        const next = new Set(prev);
+        attendanceIds.forEach((id) => next.delete(id));
+        return next;
+      }),
+    );
+  };
   const removeMember = (attendanceId: string) => {
     setRemoving((prev) => new Set(prev).add(attendanceId));
     void setMembers({ attendanceIds: [attendanceId], included: false }).then(() =>
@@ -154,7 +169,7 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
     // 받는 사람은 고르는 즉시(저장 전에도) 목록에 들고 낸 사람으로 보여 준다
     const isPayee = form.payeeId ? r.attendanceId === form.payeeId : r.isPayee;
     const paid = isPayee || (pending.get(r.attendanceId) ?? (r.isPayee ? r.paidAt !== null : r.paid));
-    const included = isPayee || r.included; // 서버는 받는 사람으로 정한 사람을 목록에 넣어 둔다(바꿔도 남음)
+    const included = isPayee || r.included || adding.has(r.attendanceId); // 서버는 받는 사람으로 정한 사람을 목록에 넣어 둔다(바꿔도 남음)
     return { ...r, isPayee, paid, included };
   });
   const rows = allRows.filter((r) => r.included && !removing.has(r.attendanceId));
@@ -255,7 +270,7 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
                   disabled={!dirty || saving}
                   className="h-10 flex-1 rounded-lg bg-court text-body-sm font-bold text-bg disabled:bg-panel disabled:text-faint"
                 >
-                  {saving ? '저장 중...' : dirty ? '저장' : '저장됨'}
+                  {dirty ? '저장' : '저장됨'}
                 </button>
               </div>
             </section>
@@ -335,7 +350,7 @@ export function EntryFeeSheet({ sessionId, onClose }: { sessionId: string; onClo
       {pickerOpen && (
         <EntryMemberPicker
           candidates={candidates}
-          onAdd={(ids) => setMembers({ attendanceIds: ids, included: true })}
+          onAdd={addMembers}
           onClose={() => setPickerOpen(false)}
         />
       )}
@@ -350,23 +365,21 @@ function EntryMemberPicker({
   onClose,
 }: {
   candidates: { attendanceId: string; name: string; isGuest: boolean }[];
-  onAdd: (attendanceIds: string[]) => Promise<boolean>;
+  onAdd: (attendanceIds: string[]) => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [adding, setAdding] = useState(false);
   const toggle = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  const add = async () => {
-    if (selected.size === 0 || adding) return;
-    setAdding(true);
-    const ok = await onAdd([...selected]);
-    setAdding(false);
-    if (ok) onClose();
+  // 응답을 기다리지 않고 바로 닫는다 — 고른 사람은 부른 쪽이 목록에 먼저 보여 준다
+  const add = () => {
+    if (selected.size === 0) return;
+    onAdd([...selected]);
+    onClose();
   };
   const allSelected = candidates.length > 0 && selected.size === candidates.length;
   return (
@@ -382,11 +395,11 @@ function EntryMemberPicker({
       }
       footer={
         <button
-          onClick={() => void add()}
-          disabled={selected.size === 0 || adding}
+          onClick={add}
+          disabled={selected.size === 0}
           className="h-12 w-full rounded-xl bg-court text-base font-bold text-bg disabled:bg-panel2 disabled:text-faint"
         >
-          {adding ? '넣는 중...' : selected.size > 0 ? `${selected.size}명 넣기` : '사람을 골라주세요'}
+          {selected.size > 0 ? `${selected.size}명 넣기` : '사람을 골라주세요'}
         </button>
       }
     >
