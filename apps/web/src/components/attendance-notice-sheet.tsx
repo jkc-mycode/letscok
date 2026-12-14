@@ -6,6 +6,7 @@ import {
   ISaveShuttleWaiverDto,
   IShuttleWaiver,
   IWaiverUsableDay,
+  LiveTopic,
   MemberRole,
   ShuttleWaiverKind,
 } from '@letscok/shared-types';
@@ -18,6 +19,7 @@ import { api, ApiError } from '@/lib/api';
 import { WEEKDAYS, dayKey, shiftMonth, todayKey, type MonthView } from '@/lib/calendar';
 import { useApiQuery } from '@/lib/use-api-query';
 import { useCopy } from '@/lib/use-copy';
+import { useLiveRefresh } from '@/lib/use-live-refresh';
 import { useMemberSearch } from '@/lib/use-member-search';
 
 const DEFAULT_MIN_COUNT = 10; // 다회 출석자 기준 횟수 — 모임이 적은 달에는 화면에서 낮춘다
@@ -369,10 +371,12 @@ export function WaiverList() {
     const [year, month] = today.split('-').map(Number);
     return { year, month };
   });
-  const { data: waivers, error, setData: setWaivers } = useApiQuery<IShuttleWaiver[]>(
+  const { data: waivers, error, setData: setWaivers, reload } = useApiQuery<IShuttleWaiver[]>(
     `/waivers?month=${view.year}-${pad(view.month)}`,
     '면제권을 불러오지 못했습니다.',
   );
+  // 다른 운영진이 주거나 고치거나 지우거나 사용을 기록하면 목록을 다시 읽는다 — 같은 면제권을 두 번 주지 않게
+  useLiveRefresh(LiveTopic.WAIVERS, reload);
   // 사용 취소 — 모임이 끝났거나 그 사람이 퇴장해서 관제판에서 되돌릴 수 없을 때 여기서 미사용으로 돌린다
   const [cancelError, setCancelError] = useState<string | null>(null);
   // 뒤늦게 사용 기록 — 관제판에서 놓쳤거나 잘못 취소했을 때. 미사용 줄을 누르면 그 사람이 기간 안에 나온 날이 펼쳐지고, 날짜를 고르면 그날 쓴 것으로 기록한다

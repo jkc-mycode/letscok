@@ -6,7 +6,7 @@ import { WaiversService } from './waivers.service';
 // 콕 면제권 통합 테스트 — 실제 Prisma+테스트 DB로 발급·사용·취소를 검증
 
 const prisma = new PrismaService();
-const realtime = { notifyWaiversChanged: () => undefined } as unknown as RealtimeService;
+const realtime = { notifyWaiversChanged: () => undefined, notifyDataChanged: () => undefined } as unknown as RealtimeService;
 const service = new WaiversService(prisma, realtime);
 
 const DECEMBER = { validFrom: '2026-12-01', validUntil: '2026-12-31' };

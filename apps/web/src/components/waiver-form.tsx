@@ -1,10 +1,11 @@
 'use client';
 
-import { ISaveShuttleWaiverDto, IShuttleWaiver, ShuttleWaiverKind, ShuttleWaiverReason, WAIVER_COUPON_NO_MAX, WAIVER_COUPON_PREFIX } from '@letscok/shared-types';
+import { ISaveShuttleWaiverDto, IShuttleWaiver, LiveTopic, ShuttleWaiverKind, ShuttleWaiverReason, WAIVER_COUPON_NO_MAX, WAIVER_COUPON_PREFIX } from '@letscok/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmButton } from '@/components/confirm-button';
 import { api, ApiError } from '@/lib/api';
 import { dayKey, shiftMonth, todayKey } from '@/lib/calendar';
+import { useLiveRefresh } from '@/lib/use-live-refresh';
 
 export const KIND_LABEL: Record<ShuttleWaiverKind, string> = { FULL: '하루 면제', ONE: '1개 면제', WAIT: '대기 면제' };
 export const REASON_LABEL: Record<ShuttleWaiverReason, string> = {
@@ -178,6 +179,12 @@ export function MemberWaivers({ memberId }: { memberId: string }) {
       .then(setWaivers)
       .catch(() => setWaivers([]));
   }, [memberId]);
+  // 다른 운영진이 이 사람의 면제권을 바꾸면 다시 읽는다(실패하면 보이던 목록을 그대로 둔다)
+  useLiveRefresh(LiveTopic.WAIVERS, () => {
+    api<IShuttleWaiver[]>(`/members/${memberId}/waivers`, { admin: true })
+      .then(setWaivers)
+      .catch(() => undefined);
+  });
 
   const grant = async (value: ISaveShuttleWaiverDto) => {
     const created = await api<IShuttleWaiver>('/waivers', { method: 'POST', admin: true, body: { memberId, ...value } });

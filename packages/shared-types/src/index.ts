@@ -1117,6 +1117,7 @@ export type SocketEvent = (typeof SocketEvents)[keyof typeof SocketEvents];
 // 바뀐 것의 종류 — 현황(스냅샷)에 실리지 않아 열어 둔 창이 낡는 운영진 화면들
 export const LiveTopic = {
   ENTRY_FEE: 'entryFee', // 입장비 창
+  WAIVERS: 'waivers', // 면제권 현황과 모임원 수정 화면의 면제권 목록
 } as const;
 export type LiveTopic = (typeof LiveTopic)[keyof typeof LiveTopic];
 

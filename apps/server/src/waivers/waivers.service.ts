@@ -6,6 +6,7 @@ import {
   ISessionWaiver,
   IShuttleWaiver,
   IWaiverUsableDay,
+  LiveTopic,
   ShuttleWaiverKind,
   ShuttleWaiverReason,
   WAIVER_COUPON_PREFIX,
@@ -150,6 +151,7 @@ export class WaiversService {
         }
       }
     });
+    await this.notifyOpenSessions();
     return this.find(scope);
   }
 
@@ -206,6 +208,7 @@ export class WaiversService {
     });
     if (count === 0) throw new ConflictException('방금 다른 기기에서 사용 처리했습니다.');
     this.realtime.notifyWaiversChanged(attendance.sessionId);
+    this.realtime.notifyDataChanged(LiveTopic.WAIVERS);
     return this.one(waiver.id);
   }
 
@@ -217,7 +220,10 @@ export class WaiversService {
       where: { id: waiverId, usedAttendanceId: attendanceId },
       data: { usedAttendanceId: null },
     });
-    if (count > 0) this.realtime.notifyWaiversChanged(attendance.sessionId);
+    if (count > 0) {
+      this.realtime.notifyWaiversChanged(attendance.sessionId);
+      this.realtime.notifyDataChanged(LiveTopic.WAIVERS);
+    }
   }
 
   // 이 면제권을 쓴 날로 고를 수 있는 출석 — 사용 기간 안에 그 사람이 나온 모임, 오래된 순
@@ -268,7 +274,9 @@ export class WaiversService {
   }
 
   // 직접 주거나 고치거나 지우면 열린 모임의 관제판이 면제권을 다시 읽게 한다
+  // 주기·고치기·지우기 뒤 — 열린 모임의 관제판(면제권 버튼)과, 모임과 무관하게 열어 둔 면제권 현황이 다시 읽는다
   private async notifyOpenSessions(): Promise<void> {
+    this.realtime.notifyDataChanged(LiveTopic.WAIVERS);
     const sessions = await this.prisma.session.findMany({ where: { status: 'OPEN' }, select: { id: true } });
     for (const session of sessions) this.realtime.notifyWaiversChanged(session.id);
   }
