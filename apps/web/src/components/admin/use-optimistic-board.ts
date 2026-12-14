@@ -616,6 +616,8 @@ export function useOptimisticBoard({
       if (temp && !tempReal.current.has(gameId)) return;
       const value = { courtId, startedAt: new Date().toISOString() };
       assignOpt.set(gameId, value);
+      // 누른 시점에 진행 중이던 종료만 기다린다 — 서버 id를 기다린 뒤에 세면 이 배정을 기다리는 종료(배정 직후 누른 것)까지 기다려 둘 다 멈춘다
+      const ends = waitForEnds();
       const request = (async () => {
         let realId = gameId;
         if (temp) {
@@ -630,7 +632,7 @@ export function useOptimisticBoard({
           assignOpt.set(realId, value);
           assignOpt.remove(gameId);
         }
-        await waitForEnds();
+        await ends;
         const ok = await runParallel(() => api(`/games/${realId}/assign`, { method: 'PATCH', admin: true, body: { courtId } }));
         assigningNew.current.delete(realId);
         if (!ok) assignOpt.remove(realId);
@@ -666,9 +668,10 @@ export function useOptimisticBoard({
       moveOpt.set(gameId, courtId);
       if (other) moveOpt.set(other.id, current.courtId);
       const before = ids.map((id) => moveRequests.current.get(id)); // 같은 게임을 연달아 옮기면 차례로
+      const ends = waitForEnds(); // 누른 시점의 종료만 — 옮긴 직후 누른 종료는 이 옮기기를 기다리므로 여기서 기다리면 둘 다 멈춘다
       const request = (async () => {
         await Promise.allSettled([...before, ...ids.map((id) => assignRequests.current.get(id))]);
-        await waitForEnds();
+        await ends;
         const ok = await runParallel(async () =>
           api(`/games/${await serverIdOf(gameId)}/court`, { method: 'PATCH', admin: true, body: { courtId } }),
         );
