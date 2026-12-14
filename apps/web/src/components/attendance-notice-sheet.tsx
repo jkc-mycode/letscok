@@ -380,9 +380,12 @@ export function WaiverList() {
   // 직접 주기 — 준 면제권의 사용 기간이 보고 있는 달에 걸치면 목록에 바로 넣는다
   const [granting, setGranting] = useState(false);
   const [granted, setGranted] = useState<string | null>(null);
+  // 고치기와 지우기 — 잘못 준 면제권을 모임원 관리까지 가지 않고 이 목록에서 바로잡는다
+  const [editing, setEditing] = useState<string | null>(null);
   useEffect(() => {
     setCancelError(null);
     setPicking(null);
+    setEditing(null);
     setGranted(null);
   }, [view]);
   const monthFirst = dayKey(view.year, view.month, 1);
@@ -411,8 +414,25 @@ export function WaiverList() {
     if (waiver.validFrom <= monthLast && waiver.validUntil >= monthFirst) setWaivers((prev) => (prev ? [...prev, waiver] : prev));
     setGranted(`${waiver.name} 님에게 ${REASON_LABEL[waiver.reason]} ${KIND_LABEL[waiver.kind]}${waiver.couponNo ? ` ${waiver.couponNo}` : ''}(${waiverPeriodLabel(waiver)})를 주었어요`);
   };
+  const update = async (id: string, value: ISaveShuttleWaiverDto) => {
+    const saved = await api<IShuttleWaiver>(`/waivers/${id}`, { method: 'PATCH', admin: true, body: value });
+    // 기간을 고쳐 보고 있는 달을 벗어나면 목록에서 뺀다
+    const shown = saved.validFrom <= monthLast && saved.validUntil >= monthFirst;
+    setWaivers((prev) => prev?.flatMap((waiver) => (waiver.id !== id ? [waiver] : shown ? [saved] : [])) ?? prev);
+    setEditing(null);
+  };
+  const remove = async (id: string) => {
+    setCancelError(null);
+    try {
+      await api(`/waivers/${id}`, { method: 'DELETE', admin: true });
+      setWaivers((prev) => prev?.filter((waiver) => waiver.id !== id) ?? prev);
+    } catch (e) {
+      setCancelError(e instanceof ApiError ? e.message : '지우지 못했습니다.');
+    }
+  };
   const openDays = async (waiver: IShuttleWaiver) => {
     setCancelError(null);
+    setEditing(null);
     if (picking?.waiverId === waiver.id) return setPicking(null);
     setPicking({ waiverId: waiver.id, days: null });
     try {
@@ -523,13 +543,15 @@ export function WaiverList() {
                       <span className="tabular ml-1 text-faint">{waiverPeriodLabel(waiver)}</span>
                     )}
                   </span>
+                  {/* 버튼 셋을 한 덩어리로 — 좁은 화면에서 줄이 넘어가도 같이 넘어간다 */}
+                  <span className="ml-auto flex shrink-0 gap-1.5">
                   {waiver.usedDate ? (
                     <ConfirmButton
                       label={`${usedMonth}/${usedDay} 사용`}
                       confirmLabel="사용 취소"
                       title="두 번 누르면 사용 취소"
                       onConfirm={() => void cancelUse(waiver)}
-                      className="tap tabular ml-auto h-8 shrink-0 rounded-lg px-2 text-xs whitespace-nowrap"
+                      className="tap tabular h-8 shrink-0 rounded-lg px-2 text-xs whitespace-nowrap"
                       idleCls="border border-line text-dim"
                     />
                   ) : (
@@ -537,12 +559,42 @@ export function WaiverList() {
                       onClick={() => void openDays(waiver)}
                       aria-expanded={picking?.waiverId === waiver.id}
                       title="눌러서 쓴 날 고르기"
-                      className={`tap tabular ml-auto h-8 shrink-0 rounded-lg border border-line px-2 text-xs whitespace-nowrap ${
+                      className={`tap tabular h-8 shrink-0 rounded-lg border border-line px-2 text-xs whitespace-nowrap ${
                         expired ? 'text-faint line-through' : 'text-amber'
                       }`}
                     >
                       {expired ? '소멸' : '미사용'}
                     </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setPicking(null);
+                      setEditing(editing === waiver.id ? null : waiver.id);
+                    }}
+                    aria-expanded={editing === waiver.id}
+                    className="tap h-8 shrink-0 rounded-lg border border-line px-2 text-xs whitespace-nowrap text-dim"
+                  >
+                    고치기
+                  </button>
+                  <ConfirmButton
+                    label="지우기"
+                    confirmLabel={waiver.usedDate ? '사용 기록도 지움' : '한 번 더'}
+                    title="두 번 누르면 지워요"
+                    onConfirm={() => void remove(waiver.id)}
+                    className="tap h-8 shrink-0 rounded-lg border px-2 text-xs whitespace-nowrap"
+                    idleCls="border-line text-dim"
+                    armedCls="border-coral bg-coral/15 text-coral"
+                  />
+                  </span>
+                  {editing === waiver.id && (
+                    <div className="w-full border-t border-line pt-2.5">
+                      <WaiverForm
+                        initial={{ kind: waiver.kind, reason: waiver.reason, validFrom: waiver.validFrom, validUntil: waiver.validUntil, couponNo: waiver.couponNo }}
+                        submitLabel="저장"
+                        onSubmit={(value) => update(waiver.id, value)}
+                        onCancel={() => setEditing(null)}
+                      />
+                    </div>
                   )}
                   {picking?.waiverId === waiver.id && (
                     <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-line pt-2">

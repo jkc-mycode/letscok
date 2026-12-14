@@ -166,7 +166,7 @@ export function WaiverForm({
 }
 
 // 한 사람의 면제권 — 모임원 수정 시트에서 그 사람이 받은 면제권을 보고, 주고, 고치고, 지운다
-// 사용 기록과 사용 취소는 관제판과 랭킹의 면제권 현황에서 한다(여기서는 썼는지만 보여 준다)
+// 사용 기록과 사용 취소는 관제판과 면제권 현황에서 한다(여기서는 썼는지만 보여 준다)
 export function MemberWaivers({ memberId }: { memberId: string }) {
   const today = useMemo(todayKey, []);
   const [waivers, setWaivers] = useState<IShuttleWaiver[] | null>(null);
