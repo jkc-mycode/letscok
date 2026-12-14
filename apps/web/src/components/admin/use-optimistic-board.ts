@@ -509,13 +509,9 @@ export function useOptimisticBoard({
       })();
       endingRef.current.add(request);
       void request.finally(() => endingRef.current.delete(request));
-      return request.then((ok) => {
-        if (!ok) {
-          clearEnded();
-          return false;
-        }
-        if (kind !== 'FINISHED') return true;
-        // 잘못 누른 종료는 보통 바로 알아챈다 — 3초 동안 [되돌리기](그 뒤엔 게임 기록에서 길게 눌러 되돌린다)
+      // 잘못 누른 종료는 보통 바로 알아챈다 — 누르자마자 3초 동안 [되돌리기](그 뒤엔 게임 기록에서 길게 눌러 되돌린다)
+      // 응답을 기다렸다 띄우면 그만큼 늦게 나온다. 종료가 아직 서버에 닿기 전에 눌러도 된다 — 되돌리기가 그 종료를 기다렸다 나간다
+      if (kind === 'FINISHED') {
         showToast(`${courtNo ? `${courtNo}번 코트 ` : ''}게임 종료`, 'success', 3000, {
           label: '되돌리기',
           onClick: () => {
@@ -525,7 +521,10 @@ export function useOptimisticBoard({
             if (before?.courtId) void reopenGame(gameId, before.courtId, before);
           },
         });
-        return true;
+      }
+      return request.then((ok) => {
+        if (!ok) clearEnded(); // 실패 알림은 runParallel이 띄운다(종료 알림을 덮는다)
+        return ok;
       });
     },
     [optEnded, endedOpt, assignOpt, runParallel, courts, games, showToast, hideToast, serverIdOf, reopenGame],

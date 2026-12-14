@@ -126,7 +126,8 @@ export function CallButton({
       title={feedback?.text === '알림 미등록' ? '알림을 등록하지 않은 분이에요 — 직접 불러주세요' : title}
       className={`${className} disabled:opacity-50 ${feedback?.cls ?? idleCls}`}
     >
-      {feedback?.text ?? label}
+      {/* 누르자마자 글자가 바뀐다 — 응답이 올 때까지 그대로면 안 눌린 줄 알고 또 누른다 */}
+      {busy ? '보내는 중…' : (feedback?.text ?? label)}
     </button>
   );
 }
