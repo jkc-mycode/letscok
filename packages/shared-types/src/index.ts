@@ -136,8 +136,8 @@ export interface IMemberSummary extends IMember {
 
 // 모임원 관리 목록 — 탭(전체·모임원·게스트·삭제됨) + 이름 검색 + 100명씩 페이지
 export type MemberListFilter = 'ALL' | 'REGULAR' | 'GUEST' | 'DELETED';
-// 정렬 — 최근 출석(기본)·이름·출석 많은 순·최근 등록·급수(A→F)
-export type MemberListSort = 'RECENT' | 'NAME' | 'ATTENDANCE' | 'CREATED' | 'GRADE';
+// 정렬 — 최근 출석(기본)·이름·출석 많은 순·최근 등록·급수(A→F)·노쇼 많은 순(노쇼가 있는 사람만 보인다)
+export type MemberListSort = 'RECENT' | 'NAME' | 'ATTENDANCE' | 'CREATED' | 'GRADE' | 'NO_SHOW';
 export const MEMBER_PAGE_SIZE = 100;
 
 export interface IMemberPage {

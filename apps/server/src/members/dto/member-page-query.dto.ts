@@ -17,6 +17,6 @@ export class MemberPageQueryDto {
   page?: string;
 
   @IsOptional()
-  @IsIn(['RECENT', 'NAME', 'ATTENDANCE', 'CREATED', 'GRADE'], { message: '올바르지 않은 정렬입니다.' })
+  @IsIn(['RECENT', 'NAME', 'ATTENDANCE', 'CREATED', 'GRADE', 'NO_SHOW'], { message: '올바르지 않은 정렬입니다.' })
   sort?: MemberListSort;
 }

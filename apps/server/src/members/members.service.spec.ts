@@ -365,6 +365,30 @@ describe('page 정렬', () => {
     expect((await names('ATTENDANCE'))[0]).toBe('다영');
     expect(await names('CREATED')).toEqual(['다영', '가영', '나영']);
   });
+
+  it('노쇼 많은 순 — 노쇼가 있는 사람만, 모임장도 위로 올리지 않는다', async () => {
+    const leader = await service.create(memberDto({ name: '하모임장', birthDate: '1990-01-01' }));
+    const twice = await service.create(memberDto({ name: '나두번', birthDate: '1990-01-02' }));
+    await service.create(memberDto({ name: '가없음', birthDate: '1990-01-03' }));
+    await service.update(leader.id, { role: 'LEADER' });
+    const dates = ['2026-01-01', '2026-01-02'];
+    const sessions = await Promise.all(
+      dates.map((date, i) => prisma.session.create({ data: { date: new Date(date), checkInCode: `020${i}`, status: 'CLOSED' } })),
+    );
+    await prisma.noShow.createMany({
+      data: [
+        { sessionId: sessions[0].id, memberId: twice.id },
+        { sessionId: sessions[1].id, memberId: twice.id },
+        { sessionId: sessions[0].id, memberId: leader.id },
+      ],
+    });
+
+    const page = await service.page({ sort: 'NO_SHOW' });
+    expect(page.items.map((m) => m.name)).toEqual(['나두번', '하모임장']);
+    expect(page.total).toBe(2);
+    // 탭 숫자는 정렬과 상관없이 전체 인원
+    expect(page.counts.ALL).toBe(3);
+  });
 });
 
 describe('search 공개 응답', () => {

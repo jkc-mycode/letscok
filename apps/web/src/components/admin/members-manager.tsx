@@ -46,6 +46,7 @@ const SORT_OPTIONS: { value: MemberListSort; label: string }[] = [
   { value: 'ATTENDANCE', label: '출석 많은 순' },
   { value: 'CREATED', label: '최근 등록순' },
   { value: 'GRADE', label: '급수 순' },
+  { value: 'NO_SHOW', label: '노쇼 많은 순' },
 ];
 
 export function MembersManagerModal({ onClose }: { onClose: () => void }) {
@@ -225,7 +226,8 @@ export function MembersManagerModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="flex shrink-0 items-center pt-2 pb-2">
           <span className="text-caption text-faint">
-            {data ? `${keyword ? '검색 결과 ' : ''}${data.total}명` : ''}
+            {/* 노쇼 많은 순은 목록을 걸러 내기도 해서, 왜 줄었는지 인원 수 자리에서 알린다 */}
+            {data ? `${keyword ? '검색 결과 ' : sort === 'NO_SHOW' ? '노쇼가 있는 사람 ' : ''}${data.total}명` : ''}
           </span>
           {/* 폰에선 OS 선택 창이 떠서 고르기 쉽다 — 글자처럼 보이게만 꾸민다 */}
           <label className="relative ml-auto flex items-center text-body-sm text-dim">
@@ -270,7 +272,13 @@ export function MembersManagerModal({ onClose }: { onClose: () => void }) {
           {data === null && <p className="py-8 text-center text-body-sm text-dim">불러오는 중...</p>}
           {data !== null && visible.length === 0 && (
             <p className="py-8 text-center text-body-sm text-faint">
-              {keyword ? '검색 결과가 없어요' : filter === 'DELETED' ? '삭제된 모임원이 없어요' : '아직 아무도 없어요'}
+              {keyword
+                ? '검색 결과가 없어요'
+                : sort === 'NO_SHOW'
+                  ? '노쇼가 기록된 사람이 없어요'
+                  : filter === 'DELETED'
+                    ? '삭제된 모임원이 없어요'
+                    : '아직 아무도 없어요'}
             </p>
           )}
           {visible.map((member) => (

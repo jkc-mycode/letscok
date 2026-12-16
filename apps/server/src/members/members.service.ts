@@ -96,7 +96,8 @@ export class MembersService {
 
   // 모임원 관리 목록 — 탭·검색에 맞는 100명 + 탭별 진짜 전체 인원(검색과 상관없이)
   async page(query: MemberPageQueryDto): Promise<IMemberPage> {
-    const all = sortSummaries(await this.summaries(), query.sort ?? 'RECENT');
+    const sort = query.sort ?? 'RECENT';
+    const all = sortSummaries(await this.summaries(), sort);
     const filter = query.filter ?? 'ALL';
     const keyword = query.q?.trim() ?? '';
     const page = Number(query.page ?? 1);
@@ -113,6 +114,8 @@ export class MembersService {
 
     const matched = all.filter((member) => {
       if (keyword && !matchesName(member.name, keyword)) return false;
+      // 노쇼 많은 순은 노쇼한 사람을 따로 보려는 정렬 — 한 번도 없는 사람은 뺀다
+      if (sort === 'NO_SHOW' && member.noShowCount === 0) return false;
       // 삭제 회원은 전용 탭에서만 — 평소 목록을 어지럽히지 않는다
       if (filter === 'DELETED') return member.deletedAt !== null;
       if (member.deletedAt) return false;
@@ -398,8 +401,11 @@ function sortSummaries(list: IMemberSummary[], sort: MemberListSort): IMemberSum
     ATTENDANCE: (a, b) => b.totalSessions - a.totalSessions || b.totalGames - a.totalGames || byName(a, b),
     CREATED: (a, b) => b.createdAt.localeCompare(a.createdAt) || byName(a, b),
     GRADE: (a, b) => GRADE_ORDER.indexOf(a.grade) - GRADE_ORDER.indexOf(b.grade) || byName(a, b),
+    NO_SHOW: (a, b) => b.noShowCount - a.noShowCount || byName(a, b),
   };
   const sorted = sort === 'RECENT' ? [...list] : [...list].sort(compare[sort]);
+  // 노쇼 많은 순은 횟수가 기준이라 모임장·운영진을 위로 올리지 않는다
+  if (sort === 'NO_SHOW') return sorted;
   // sort는 안정 정렬이라 같은 역할(나머지) 안에서는 위에서 고른 순서가 그대로 남는다
   return sorted.sort((a, b) => {
     const rank = roleRank(a) - roleRank(b);
