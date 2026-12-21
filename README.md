@@ -221,4 +221,4 @@ pnpm build:shared                               # shared-types를 고친 뒤
 | Frontend | Vercel (루트 디렉터리 `apps/web`) |
 | Backend | Render Free Web Service (레포 루트, 모노레포 설치) |
 | DB | Neon Free (Postgres, 런타임은 Pooled, 마이그레이션은 Direct) |
-| 웜업 | cron-job.org: 매일 07시부터 다음 날 02시(KST)까지 10분 간격으로 `GET /health` 호출 (Render 슬립 방지) |
+| 웜업 | Render 슬립 방지를 위해 두 곳에서 `GET /health` 호출. cron-job.org: 매일 07시부터 다음 날 02시(KST)까지 10분 간격. UptimeRobot: 하루 종일 5분 간격 (한쪽 호출이 막혀도 서버가 깨어 있게) |
