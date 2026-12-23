@@ -104,21 +104,12 @@ function toBody(lm: NormalizedLandmark[], place: (p: NormalizedLandmark) => Poin
   const length = clamp(Math.hypot(torso.x, torso.y), shoulderW, shoulderW * 2) * 1.2;
   const top = { x: head.x + up.x * headW * 1.25, y: head.y + up.y * headW * 1.25 };
   const bottom = { x: shoulderMid.x + down.x * length, y: shoulderMid.y + down.y * length };
-  // 손이 빠르게 움직이면 영상이 번져 모델이 손목을 "잘 안 보인다"고 낮게 매긴다 — 기준을 낮게 잡아야 움직이는 손을 놓치지 않는다
-  // 손끝은 더 자주 놓치므로, 안 보이면 팔꿈치 → 손목 방향으로 조금 더 뻗은 자리로 어림한다
+  // 관절마다 따로 본다 — 폰을 가까이 들면 팔꿈치는 화면 밖이라 안 보이고 손만 보이는데, 그때도 손까지 줄을 늘여야 한다
+  // 기준(0.15)은 낮게 잡는다: 손이 빠르게 움직이면 영상이 번져 모델이 "보이는 정도"를 낮게 매긴다
   const arms = [
     [11, 13, 15, 19],
     [12, 14, 16, 20],
-  ].map(([shoulder, elbow, wrist, tip]) => {
-    const shown = (i: number) => (lm[i].visibility ?? 0) >= 0.15;
-    const arm = [place(lm[shoulder])];
-    if (!shown(elbow)) return arm;
-    arm.push(place(lm[elbow]));
-    if (!shown(wrist)) return arm;
-    arm.push(place(lm[wrist]));
-    arm.push(shown(tip) ? place(lm[tip]) : mix(arm[1], arm[2], 1.3));
-    return arm;
-  });
+  ].map(([shoulder, ...rest]) => [place(lm[shoulder]), ...rest.filter((i) => (lm[i].visibility ?? 0) >= 0.15).map((i) => place(lm[i]))]);
   // 손을 머리 위로 들면 트리 꼭대기도 손 위까지 따라 올라간다
   const crown = top.y;
   top.y = Math.min(top.y, ...arms.flat().map((p) => p.y - headW * 0.4));
@@ -358,8 +349,8 @@ export function ChristmasTree() {
             runningMode: 'VIDEO',
             numPoses: MAX_PEOPLE,
             outputSegmentationMasks: true,
-            // 멀리 서거나 움직여서 흐릿할 때 사람을 쉽게 놓치지 않게 기본값(0.5)보다 낮춘다
-            minPoseDetectionConfidence: 0.3,
+            // 이미 찾은 사람은 흐릿해져도 쉽게 놓치지 않게 낮추고, 새로 찾는 기준은 그대로 둔다(낮추면 얼굴을 가린 손을 사람으로 잘못 찾는다)
+            minPoseDetectionConfidence: 0.5,
             minPosePresenceConfidence: 0.3,
             minTrackingConfidence: 0.3,
           });
@@ -567,7 +558,8 @@ export function ChristmasTree() {
             });
             spring(track.star, cur.top, 22, 0.2, h);
           }
-          drawTree(ctx, sprites, customRef.current, track, time, lit, dpr, 'back');
+          // 윤곽이 꺼져 있으면 몸 뒤로 돌아간 줄을 가려 줄 수 없다 — 그리면 얼굴과 몸을 덮으므로 뒤쪽 줄은 그리지 않는다
+          if (hasMask) drawTree(ctx, sprites, customRef.current, track, time, lit, dpr, 'back');
         }
         // 몸 뒤로 돌아간 줄 위에 사람만 다시 그린다 — 줄이 몸을 실제로 감은 것처럼 보인다
         if (hasMask) {
