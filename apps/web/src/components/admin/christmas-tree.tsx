@@ -431,6 +431,7 @@ export function ChristmasTree() {
       let handUntil = 0;
       let handMs = 0;
       let heldHands: Point[][] = [];
+      let sparseHands = false;
       let previous = performance.now();
 
       const render = (now: number) => {
@@ -441,7 +442,7 @@ export function ChristmasTree() {
         if (debugRef.current && now - shown > 1000) {
           const per = 1000 / (now - shown);
           setDebug(
-            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 손 ${!handLandmarker ? '없음' : performance.now() < handUntil ? `${handDots.length / 3}(${handMs.toFixed(0)}ms)` : '쉼'} · 어깨/손목 ${joints} · ${delegate}`,
+            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 손 ${!handLandmarker ? '없음' : performance.now() < handUntil ? `${handDots.length / 3}(${handMs.toFixed(0)}ms${sparseHands ? ' 1/4' : ''})` : '쉼'} · 어깨/손목 ${joints} · ${delegate}`,
           );
           [shown, frames, detected] = [now, 0, 0];
         }
@@ -471,8 +472,10 @@ export function ChristmasTree() {
           // 떨어져 서면 자세 모델의 손목이 정확하다(0.9 이상). 가까이 들거나 손이 번지면 값이 떨어지고, 그때 손 모델이 필요하다
           if (result.landmarks.some((lm) => Math.min(lm[15].visibility ?? 0, lm[16].visibility ?? 0) < 0.85)) handUntil = now + 2000;
           const handBegan = performance.now();
-          // 느린 기기에서는 손을 두 번에 한 번만 찾고, 건너뛴 번에는 직전에 찾은 손을 그대로 쓴다
-          const handModel = now < handUntil && !(detectMs > slowMs && detections % 2) ? handLandmarker : null;
+          // 느린 기기에서는 손을 네 번에 한 번만 찾고, 건너뛴 번에는 직전에 찾은 손을 그대로 쓴다
+          // 한 번 느리다고 본 기기는 계속 그렇게 둔다 — 덜 찾아서 빨라진 것을 보고 되돌리면 빨라졌다 느려졌다를 되풀이한다
+          if (now < handUntil && detectMs > slowMs) sparseHands = true;
+          const handModel = now < handUntil && !(sparseHands && detections % 4) ? handLandmarker : null;
           if (handModel) heldHands = handModel.detectForVideo(small, now).landmarks.map((hand) => [0, 9, 12].map((i) => place(hand[i])));
           const hands = now < handUntil ? heldHands : [];
           if (handModel) handMs = lerp(handMs, performance.now() - handBegan, 0.1);
