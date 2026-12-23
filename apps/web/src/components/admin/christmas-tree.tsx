@@ -1,6 +1,6 @@
 'use client';
 
-import type { NormalizedLandmark, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type { HandLandmarker, NormalizedLandmark, PoseLandmarker } from '@mediapipe/tasks-vision';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { BULB_COLORS, makeSprites, noise, type Sprites, TAU } from '@/components/admin/christmas-tree-sprites';
@@ -14,6 +14,8 @@ const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/was
 // 가벼운 모델로도 충분히 따라오고, 한 프레임을 빨리 끝내야 움직임에 바로 반응한다
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+// 손만 따로 찾는 모델 — 자세 모델은 폰을 가까이 들어 몸이 화면 밖이면 손목을 엉뚱한 곳에 둔다
+const HAND_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const MAX_PEOPLE = 4;
 // 인식 한 번이 이보다 오래 걸리면 느린 기기로 보고 인식을 가볍게 낮춘다(최대 인원을 줄이고, 그래도 느리면 사람 윤곽을 끈다)
 const SLOW_MS = 45;
@@ -85,7 +87,8 @@ const ITEMS: Item[] = (() => {
 })();
 
 // 관절 좌표(영상 기준 0~1)를 화면 좌표로 바꿔 트리 뼈대를 만든다 — 어깨가 안 보이면 꾸미지 않는다
-function toBody(lm: NormalizedLandmark[], place: (p: NormalizedLandmark) => Point): Body | null {
+// hands: 이 사람의 손(손목, 가운뎃손가락 뿌리, 가운뎃손가락 끝)
+function toBody(lm: NormalizedLandmark[], place: (p: NormalizedLandmark) => Point, hands: Point[][]): Body | null {
   // 손이 어깨 앞을 지나거나 영상이 번지면 어깨의 "보이는 정도"가 잠깐 떨어진다 — 기준이 높으면 그때마다 트리가 통째로 꺼진다
   if ((lm[11].visibility ?? 0) < 0.1 || (lm[12].visibility ?? 0) < 0.1) return null;
   const [nose, leftEar, rightEar, ls, rs, lh, rh] = [0, 7, 8, 11, 12, 23, 24].map((i) => place(lm[i]));
@@ -110,6 +113,16 @@ function toBody(lm: NormalizedLandmark[], place: (p: NormalizedLandmark) => Poin
     [11, 13, 15, 19],
     [12, 14, 16, 20],
   ].map(([shoulder, ...rest]) => [place(lm[shoulder]), ...rest.filter((i) => (lm[i].visibility ?? 0) >= 0.15).map((i) => place(lm[i]))]);
+  // 손 모델이 찾은 손이 있으면 자세 모델의 손목 대신 쓴다. 두 손이면 어깨까지의 거리 합이 짧게 짝짓고, 한 손이면 가까운 어깨에 붙인다
+  const [first, second] = hands;
+  const swap = second
+    ? distance(first[0], ls) + distance(second[0], rs) > distance(first[0], rs) + distance(second[0], ls)
+    : Boolean(first) && distance(first[0], rs) < distance(first[0], ls);
+  hands.slice(0, 2).forEach((hand, k) => {
+    const side = swap ? 1 - k : k;
+    const elbow = lm[side === 0 ? 13 : 14];
+    arms[side] = [side === 0 ? ls : rs, ...((elbow.visibility ?? 0) >= 0.5 ? [place(elbow)] : []), ...hand];
+  });
   // 손을 머리 위로 들면 트리 꼭대기도 손 위까지 따라 올라간다
   const crown = top.y;
   top.y = Math.min(top.y, ...arms.flat().map((p) => p.y - headW * 0.4));
@@ -312,6 +325,7 @@ export function ChristmasTree() {
     let frame = 0;
     let stream: MediaStream | null = null;
     let landmarker: PoseLandmarker | null = null;
+    let handLandmarker: HandLandmarker | null = null;
     let delegate = 'GPU';
     let wakeLock: WakeLockSentinel | null = null;
     const fail = (message: string) => {
@@ -342,7 +356,7 @@ export function ChristmasTree() {
       await video.play().catch(() => undefined);
 
       try {
-        const { FilesetResolver, PoseLandmarker: Landmarker } = await import('@mediapipe/tasks-vision');
+        const { FilesetResolver, PoseLandmarker: Landmarker, HandLandmarker: Hands } = await import('@mediapipe/tasks-vision');
         const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
         const create = (delegate: 'GPU' | 'CPU') =>
           Landmarker.createFromOptions(fileset, {
@@ -362,6 +376,17 @@ export function ChristmasTree() {
           delegate = 'CPU';
           return create('CPU');
         });
+        // 손 모델은 화면을 먼저 띄운 뒤에 받는다 — 못 받아도 트리는 자세 모델만으로 그대로 돈다
+        void Hands.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: HAND_URL, delegate: delegate as 'GPU' | 'CPU' },
+          runningMode: 'VIDEO',
+          numHands: MAX_PEOPLE,
+          minHandDetectionConfidence: 0.4,
+          minHandPresenceConfidence: 0.4,
+          minTrackingConfidence: 0.4,
+        })
+          .then((made) => (cancelled ? made.close() : (handLandmarker = made)))
+          .catch(() => undefined);
       } catch {
         return fail('사람 인식 파일을 받지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.');
       }
@@ -400,6 +425,11 @@ export function ChristmasTree() {
       let joints = '';
       // 수치를 켰을 때 화면에 찍는 관절(코, 귀, 어깨, 팔꿈치, 손목, 손끝, 엉덩이) — 모델이 내놓은 위치 그대로
       let dots: { p: Point; seen: number }[] = [];
+      let handDots: Point[] = [];
+      // 손 모델은 인식 시간을 두 배로 늘린다 — 자세 모델이 손목을 자신 없어 할 때부터 2초 동안만 돌린다
+      let handUntil = 0;
+      let handMs = 0;
+      let heldHands: Point[][] = [];
       let previous = performance.now();
 
       const render = (now: number) => {
@@ -410,7 +440,7 @@ export function ChristmasTree() {
         if (debugRef.current && now - shown > 1000) {
           const per = 1000 / (now - shown);
           setDebug(
-            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 어깨/손목 ${joints} · ${delegate}`,
+            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 손 ${!handLandmarker ? '없음' : performance.now() < handUntil ? `${handDots.length / 3}(${handMs.toFixed(0)}ms)` : '쉼'} · 어깨/손목 ${joints} · ${delegate}`,
           );
           [shown, frames, detected] = [now, 0, 0];
         }
@@ -437,6 +467,18 @@ export function ChristmasTree() {
           small.height = Math.round((DETECT_WIDTH * video.videoHeight) / video.videoWidth);
           smallCtx.drawImage(video, 0, 0, small.width, small.height);
           const result = landmarker.detectForVideo(small, now);
+          // 떨어져 서면 자세 모델의 손목이 정확하다(0.9 이상). 가까이 들거나 손이 번지면 값이 떨어지고, 그때 손 모델이 필요하다
+          if (result.landmarks.some((lm) => Math.min(lm[15].visibility ?? 0, lm[16].visibility ?? 0) < 0.85)) handUntil = now + 2000;
+          const handBegan = performance.now();
+          // 느린 기기에서는 손을 두 번에 한 번만 찾고, 건너뛴 번에는 직전에 찾은 손을 그대로 쓴다
+          const handModel = now < handUntil && !(detectMs > slowMs && detections % 2) ? handLandmarker : null;
+          if (handModel) heldHands = handModel.detectForVideo(small, now).landmarks.map((hand) => [0, 9, 12].map((i) => place(hand[i])));
+          const hands = now < handUntil ? heldHands : [];
+          if (handModel) handMs = lerp(handMs, performance.now() - handBegan, 0.1);
+          handDots = hands.flat();
+          // 손은 어깨 가운데가 가장 가까운 사람의 것으로 본다
+          const mids = result.landmarks.map((lm) => mix(place(lm[11]), place(lm[12]), 0.5));
+          const owner = hands.map((hand) => mids.reduce((best, mid, i) => (distance(hand[0], mid) < distance(hand[0], mids[best]) ? i : best), 0));
           const found: { body: Body; shape: Shape }[] = [];
           hasMask = false;
           result.landmarks.forEach((lm, index) => {
@@ -444,7 +486,7 @@ export function ChristmasTree() {
               joints = [11, 12, 15, 16].map((i) => (lm[i].visibility ?? 0).toFixed(2)).join(' ');
               if (debugRef.current) dots = [0, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24].map((i) => ({ p: place(lm[i]), seen: lm[i].visibility ?? 0 }));
             }
-            const body = toBody(lm, place);
+            const body = toBody(lm, place, hands.filter((_, k) => owner[k] === index));
             const mask = result.segmentationMasks?.[index];
             if (body && mask) {
               const data = mask.getAsFloat32Array();
@@ -531,6 +573,7 @@ export function ChristmasTree() {
               [detections, detectMs] = [0, 0];
               void landmarker
                 .setOptions({ numPoses: next.poses, outputSegmentationMasks: next.masks })
+                .then(() => handLandmarker?.setOptions({ numHands: Math.min(MAX_PEOPLE, next.poses * 2) }))
                 .catch(() => undefined)
                 .finally(() => (switching = false));
             }
@@ -602,6 +645,17 @@ export function ChristmasTree() {
             ctx.fill();
             ctx.stroke();
           }
+        // 하늘색: 손 모델이 찾은 손
+        if (debugRef.current)
+          for (const p of handDots) {
+            ctx.fillStyle = '#00e5ff';
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 7, 0, TAU);
+            ctx.fill();
+            ctx.stroke();
+          }
         ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
         for (const flake of snow) {
           flake.y += flake.speed * dt;
@@ -621,6 +675,7 @@ export function ChristmasTree() {
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach((track) => track.stop());
       landmarker?.close();
+      handLandmarker?.close();
       void wakeLock?.release().catch(() => undefined);
     };
   }, []);
