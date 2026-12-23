@@ -83,7 +83,8 @@ const ITEMS: Item[] = (() => {
 
 // 관절 좌표(영상 기준 0~1)를 화면 좌표로 바꿔 트리 뼈대를 만든다 — 어깨가 안 보이면 꾸미지 않는다
 function toBody(lm: NormalizedLandmark[], place: (p: NormalizedLandmark) => Point): Body | null {
-  if ((lm[11].visibility ?? 0) < 0.3 || (lm[12].visibility ?? 0) < 0.3) return null;
+  // 손이 어깨 앞을 지나거나 영상이 번지면 어깨의 "보이는 정도"가 잠깐 떨어진다 — 기준이 높으면 그때마다 트리가 통째로 꺼진다
+  if ((lm[11].visibility ?? 0) < 0.1 || (lm[12].visibility ?? 0) < 0.1) return null;
   const [nose, leftEar, rightEar, ls, rs, lh, rh] = [0, 7, 8, 11, 12, 23, 24].map((i) => place(lm[i]));
   const shoulderMid = mix(ls, rs, 0.5);
   const hipMid = mix(lh, rh, 0.5);
@@ -290,7 +291,10 @@ export function ChristmasTree() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [people, setPeople] = useState(0);
-  const [debug, setDebug] = useState(''); // 주소 끝에 ?debug 를 붙이면 인식 시간과 설정을 화면에 보여 준다
+  // 주소 끝에 ?debug 를 붙이거나 위쪽 문구를 빠르게 세 번 누르면 인식 시간과 설정을 화면에 보여 준다(설치된 앱에는 주소창이 없다)
+  const [debug, setDebug] = useState('');
+  const debugRef = useRef(false);
+  const taps = useRef({ count: 0, at: 0 });
   const [canFullscreen, setCanFullscreen] = useState(false);
   // 사진을 넣어 만든 장식 — 그리기 루프는 캔버스로 바꿔 둔 customRef를 읽는다
   const [ornaments, setOrnaments] = useState<string[]>([]);
@@ -351,6 +355,10 @@ export function ChristmasTree() {
             runningMode: 'VIDEO',
             numPoses: MAX_PEOPLE,
             outputSegmentationMasks: true,
+            // 멀리 서거나 움직여서 흐릿할 때 사람을 쉽게 놓치지 않게 기본값(0.5)보다 낮춘다
+            minPoseDetectionConfidence: 0.3,
+            minPosePresenceConfidence: 0.3,
+            minTrackingConfidence: 0.3,
           });
         // 그래픽 가속이 안 되는 기기는 CPU로 돌린다(느리지만 동작한다)
         landmarker = await create('GPU').catch(() => create('CPU'));
@@ -382,13 +390,14 @@ export function ChristmasTree() {
       let lastCount = -1;
       // 인식 품질 — 느린 기기에서는 한 단계씩 낮추고 다시 올리지 않는다(오르내리면 트리가 깜빡인다)
       const query = new URLSearchParams(window.location.search);
+      if (query.has('debug')) debugRef.current = true;
       const slowMs = Number(query.get('slow')) || SLOW_MS;
       let quality = { poses: MAX_PEOPLE, masks: true };
       let switching = false;
       let detectMs = 0;
       let detections = 0;
       let [shown, frames, detected] = [performance.now(), 0, 0];
-      let wrists = '';
+      let joints = '';
       let previous = performance.now();
 
       const render = (now: number) => {
@@ -396,10 +405,10 @@ export function ChristmasTree() {
         const dt = Math.min(0.1, (now - previous) / 1000);
         previous = now;
         frames++;
-        if (query.has('debug') && now - shown > 1000) {
+        if (debugRef.current && now - shown > 1000) {
           const per = 1000 / (now - shown);
           setDebug(
-            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 손목 ${wrists}`,
+            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 어깨/손목 ${joints}`,
           );
           [shown, frames, detected] = [now, 0, 0];
         }
@@ -429,7 +438,7 @@ export function ChristmasTree() {
           const found: { body: Body; shape: Shape }[] = [];
           hasMask = false;
           result.landmarks.forEach((lm, index) => {
-            if (index === 0) wrists = [15, 16].map((i) => (lm[i].visibility ?? 0).toFixed(2)).join('/');
+            if (index === 0) joints = [11, 12, 15, 16].map((i) => (lm[i].visibility ?? 0).toFixed(2)).join(' ');
             const body = toBody(lm, place);
             const mask = result.segmentationMasks?.[index];
             if (body && mask) {
@@ -486,7 +495,8 @@ export function ChristmasTree() {
               });
           }
           // 한두 프레임 놓쳐도 트리가 깜빡이지 않게 잠깐 그대로 둔다
-          for (const track of free) if (track.missing < 10) next.push({ ...track, missing: track.missing + 1 });
+          // missing: 처음 놓친 시각 — 인식이 느린 기기도 같은 시간(1.5초)만큼 기다리도록 횟수가 아니라 시간으로 센다
+          for (const track of free) if (now - (track.missing || now) < 1500) next.push({ ...track, missing: track.missing || now });
           tracks = next.sort((a, b) => a.cur.top.y - b.cur.top.y); // 뒤(위쪽)에 선 사람부터 그린다
           if (tracks.length !== lastCount) {
             lastCount = tracks.length;
@@ -596,6 +606,14 @@ export function ChristmasTree() {
     };
   }, []);
 
+  const tapTitle = () => {
+    const now = performance.now();
+    taps.current = { count: now - taps.current.at < 600 ? taps.current.count + 1 : 1, at: now };
+    if (taps.current.count < 3) return;
+    taps.current.count = 0;
+    debugRef.current = !debugRef.current;
+    if (!debugRef.current) setDebug('');
+  };
   const toggleLights = () => {
     lightsRef.current = !lightsRef.current;
     setLightsOn(lightsRef.current);
@@ -612,7 +630,9 @@ export function ChristmasTree() {
       <video ref={videoRef} playsInline muted className="hidden" />
       <canvas ref={canvasRef} className="h-full w-full" />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center gap-0.5 p-4 text-white">
-        <span className="font-mono text-caption tracking-[0.4em] opacity-80">MERRY CHRISTMAS</span>
+        <span onClick={tapTitle} className="pointer-events-auto font-mono text-caption tracking-[0.4em] opacity-80">
+          MERRY CHRISTMAS
+        </span>
         <span className="text-heading font-bold">렛츠콕 🏸</span>
       </div>
       {/* 설치된 관제판 앱에는 브라우저 뒤로가기가 없다 — 이 링크로 운영 화면에 돌아간다 */}
