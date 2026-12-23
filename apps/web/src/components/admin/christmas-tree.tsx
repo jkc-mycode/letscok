@@ -51,6 +51,9 @@ const blend = (a: Body, b: Body, t: number): Body => ({
   face: lerp(a.face, b.face, t),
   arms: b.arms.map((arm, i) => (a.arms[i]?.length === arm.length ? arm.map((p, k) => mix(a.arms[i][k], p, t)) : arm)),
 });
+// 인식 결과는 가만히 서 있어도 매번 조금씩 다르다 — 작은 변화는 많이 걸러 내고(잔떨림), 큰 변화는 fast만큼 바로 따라간다(움직임)
+// change: 이번 인식에서 달라진 거리, size: 그 사람의 어깨 반폭(멀리 선 사람은 같은 떨림도 작게 보이므로 몸 크기에 견준다)
+const settle = (change: number, size: number, fast: number) => lerp(0.15, fast, clamp((change / size - 0.08) / 0.4, 0, 1));
 // 용수철 한 걸음 — stiffness가 클수록 빨리 따라가고, damping이 작을수록 오래 출렁인다
 function spring(node: Node, goal: Point, stiffness: number, damping: number, dt: number) {
   node.v.x += ((goal.x - node.p.x) * stiffness * stiffness - node.v.x * 2 * damping * stiffness) * dt;
@@ -477,11 +480,13 @@ export function ChristmasTree() {
             if (match) {
               free.delete(match);
               // 윤곽은 프레임마다 조금씩 흔들린다 — 이전 값과 섞어 떨림을 줄인다
+              const size = body.shoulderHalf;
               const goal = {
-                centers: shape.centers.map((c, k) => mix(match.goal.centers[k], c, follow)),
-                halves: shape.halves.map((h, k) => lerp(match.goal.halves[k], h, follow)),
+                centers: shape.centers.map((c, k) => mix(match.goal.centers[k], c, settle(distance(match.goal.centers[k], c), size, follow))),
+                halves: shape.halves.map((h, k) => lerp(match.goal.halves[k], h, settle(Math.abs(h - match.goal.halves[k]), size, follow))),
               };
-              next.push({ ...match, target: body, goal, missing: 0 });
+              const shift = Math.max(distance(match.target.top, body.top), distance(match.target.bottom, body.bottom));
+              next.push({ ...match, target: blend(match.target, body, settle(shift, size, 1)), goal, missing: 0 });
             } else
               next.push({
                 cur: body,
