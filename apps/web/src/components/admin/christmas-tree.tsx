@@ -15,6 +15,8 @@ const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/was
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 const MAX_PEOPLE = 4;
+// 인식 한 번이 이보다 오래 걸리면 느린 기기로 보고 인식을 가볍게 낮춘다(최대 인원을 줄이고, 그래도 느리면 사람 윤곽을 끈다)
+const SLOW_MS = 45;
 const DETECT_WIDTH = 480; // 인식에 넘기는 화면 폭 — 작게 줄여야 사람 윤곽을 읽어 오는 일이 가볍다
 const TURNS = 10; // 줄 하나가 몸을 감는 횟수 — 줄 여러 개를 엇갈려 감아 촘촘하게 보인다
 const TILT = 0.24; // 위에서 살짝 내려다보는 것처럼 고리의 앞쪽을 아래로 내린다
@@ -168,7 +170,6 @@ function toShape(
       if (Math.abs(p.y - axis.y) > rowGap) continue;
       left = Math.min(left, p.x - shoulderHalf * 0.3);
       right = Math.max(right, p.x + shoulderHalf * 0.3);
-      hit = true;
     }
     centers.push({ x: (left + right) / 2, y: axis.y });
     halves.push((right - left) / 2);
@@ -282,6 +283,7 @@ export function ChristmasTree() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [people, setPeople] = useState(0);
+  const [debug, setDebug] = useState(''); // 주소 끝에 ?debug 를 붙이면 인식 시간과 설정을 화면에 보여 준다
   const [canFullscreen, setCanFullscreen] = useState(false);
   // 사진을 넣어 만든 장식 — 그리기 루프는 캔버스로 바꿔 둔 customRef를 읽는다
   const [ornaments, setOrnaments] = useState<string[]>([]);
@@ -371,12 +373,28 @@ export function ChristmasTree() {
       let tracks: Track[] = [];
       let lastVideoTime = -1;
       let lastCount = -1;
+      // 인식 품질 — 느린 기기에서는 한 단계씩 낮추고 다시 올리지 않는다(오르내리면 트리가 깜빡인다)
+      const query = new URLSearchParams(window.location.search);
+      const slowMs = Number(query.get('slow')) || SLOW_MS;
+      let quality = { poses: MAX_PEOPLE, masks: true };
+      let switching = false;
+      let detectMs = 0;
+      let detections = 0;
+      let [shown, frames, detected] = [performance.now(), 0, 0];
       let previous = performance.now();
 
       const render = (now: number) => {
         frame = requestAnimationFrame(render);
         const dt = Math.min(0.1, (now - previous) / 1000);
         previous = now;
+        frames++;
+        if (query.has('debug') && now - shown > 1000) {
+          const per = 1000 / (now - shown);
+          setDebug(
+            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length}`,
+          );
+          [shown, frames, detected] = [now, 0, 0];
+        }
         const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         const cw = canvas.clientWidth;
         const ch = canvas.clientHeight;
@@ -393,8 +411,9 @@ export function ChristmasTree() {
         const oy = (ch - dh) / 2;
         const place = (p: { x: number; y: number }): Point => ({ x: cw - (ox + p.x * dw), y: oy + p.y * dh });
 
-        if (landmarker && video.currentTime !== lastVideoTime) {
+        if (landmarker && !switching && video.currentTime !== lastVideoTime) {
           lastVideoTime = video.currentTime;
+          const began = performance.now();
           small.width = DETECT_WIDTH;
           small.height = Math.round((DETECT_WIDTH * video.videoHeight) / video.videoWidth);
           smallCtx.drawImage(video, 0, 0, small.width, small.height);
@@ -461,6 +480,32 @@ export function ChristmasTree() {
           if (tracks.length !== lastCount) {
             lastCount = tracks.length;
             setPeople(tracks.length);
+          }
+          // 처음 몇 번은 준비하느라 느리므로 빼고, 그 뒤의 인식 시간을 평균 낸다
+          const took = performance.now() - began;
+          detections++;
+          detected++;
+          if (detections > 10) detectMs = detectMs ? lerp(detectMs, took, 0.1) : took;
+          if (detections > 40 && detectMs > slowMs) {
+            // 지금 서 있는 사람 수까지만 인원을 줄이고, 더 줄일 인원이 없으면 윤곽을 끈다
+            const need = Math.max(1, found.length);
+            const next =
+              quality.poses > Math.max(2, need)
+                ? { ...quality, poses: Math.max(2, need) }
+                : quality.poses > need
+                  ? { ...quality, poses: need }
+                  : quality.masks
+                    ? { ...quality, masks: false }
+                    : null;
+            if (next) {
+              quality = next;
+              switching = true;
+              [detections, detectMs] = [0, 0];
+              void landmarker
+                .setOptions({ numPoses: next.poses, outputSegmentationMasks: next.masks })
+                .catch(() => undefined)
+                .finally(() => (switching = false));
+            }
           }
         }
 
@@ -560,6 +605,7 @@ export function ChristmasTree() {
       <Link href="/admin" className={`absolute left-4 top-4 ${chip}`}>
         ← 운영 화면
       </Link>
+      {debug && <p className="pointer-events-none absolute inset-x-0 top-20 text-center font-mono text-caption text-white drop-shadow">{debug}</p>}
       {status !== 'ready' && (
         <div className="absolute inset-0 flex items-center justify-center p-6">
           <p className="max-w-sm rounded-2xl bg-black/70 px-5 py-4 text-center text-body text-white">
