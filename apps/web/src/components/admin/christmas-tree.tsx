@@ -312,6 +312,7 @@ export function ChristmasTree() {
     let frame = 0;
     let stream: MediaStream | null = null;
     let landmarker: PoseLandmarker | null = null;
+    let delegate = 'GPU';
     let wakeLock: WakeLockSentinel | null = null;
     const fail = (message: string) => {
       if (cancelled) return;
@@ -355,7 +356,12 @@ export function ChristmasTree() {
             minTrackingConfidence: 0.3,
           });
         // 그래픽 가속이 안 되는 기기는 CPU로 돌린다(느리지만 동작한다)
-        landmarker = await create('GPU').catch(() => create('CPU'));
+        // 주소에 ?cpu 를 붙이면 그래픽 가속 없이 돌린다 — 그래픽 가속의 인식 결과가 이상한 기기인지 비교해 볼 때 쓴다
+        const forceCpu = new URLSearchParams(window.location.search).has('cpu');
+        landmarker = await (forceCpu ? Promise.reject() : create('GPU')).catch(() => {
+          delegate = 'CPU';
+          return create('CPU');
+        });
       } catch {
         return fail('사람 인식 파일을 받지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.');
       }
@@ -392,6 +398,8 @@ export function ChristmasTree() {
       let detections = 0;
       let [shown, frames, detected] = [performance.now(), 0, 0];
       let joints = '';
+      // 수치를 켰을 때 화면에 찍는 관절(코, 귀, 어깨, 팔꿈치, 손목, 손끝, 엉덩이) — 모델이 내놓은 위치 그대로
+      let dots: { p: Point; seen: number }[] = [];
       let previous = performance.now();
 
       const render = (now: number) => {
@@ -402,7 +410,7 @@ export function ChristmasTree() {
         if (debugRef.current && now - shown > 1000) {
           const per = 1000 / (now - shown);
           setDebug(
-            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 어깨/손목 ${joints}`,
+            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 어깨/손목 ${joints} · ${delegate}`,
           );
           [shown, frames, detected] = [now, 0, 0];
         }
@@ -432,7 +440,10 @@ export function ChristmasTree() {
           const found: { body: Body; shape: Shape }[] = [];
           hasMask = false;
           result.landmarks.forEach((lm, index) => {
-            if (index === 0) joints = [11, 12, 15, 16].map((i) => (lm[i].visibility ?? 0).toFixed(2)).join(' ');
+            if (index === 0) {
+              joints = [11, 12, 15, 16].map((i) => (lm[i].visibility ?? 0).toFixed(2)).join(' ');
+              if (debugRef.current) dots = [0, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24].map((i) => ({ p: place(lm[i]), seen: lm[i].visibility ?? 0 }));
+            }
             const body = toBody(lm, place);
             const mask = result.segmentationMasks?.[index];
             if (body && mask) {
@@ -580,6 +591,17 @@ export function ChristmasTree() {
           ctx.drawImage(person, 0, 0, cw, ch);
         }
         for (const track of tracks) drawTree(ctx, sprites, customRef.current, track, time, lit, dpr, 'front');
+        // 초록: 잘 보임, 노랑: 흐릿하지만 씀, 빨강: 안 보여서 안 씀
+        if (debugRef.current)
+          for (const dot of dots) {
+            ctx.fillStyle = dot.seen >= 0.5 ? '#39ff14' : dot.seen >= 0.15 ? '#ffe600' : '#ff2d2d';
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(dot.p.x, dot.p.y, 7, 0, TAU);
+            ctx.fill();
+            ctx.stroke();
+          }
         ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
         for (const flake of snow) {
           flake.y += flake.speed * dt;
@@ -636,7 +658,11 @@ export function ChristmasTree() {
       <Link href="/admin" className={`absolute left-4 top-4 ${chip}`}>
         ← 운영 화면
       </Link>
-      {debug && <p className="pointer-events-none absolute inset-x-0 top-20 text-center font-mono text-caption text-white drop-shadow">{debug}</p>}
+      {debug && (
+        <p className="pointer-events-none absolute inset-x-2 top-20 rounded-lg bg-black/80 px-3 py-2 text-center font-mono text-body-sm font-bold leading-relaxed text-white">
+          {debug}
+        </p>
+      )}
       {status !== 'ready' && (
         <div className="absolute inset-0 flex items-center justify-center p-6">
           <p className="max-w-sm rounded-2xl bg-black/70 px-5 py-4 text-center text-body text-white">
