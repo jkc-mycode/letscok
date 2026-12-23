@@ -377,8 +377,9 @@ export function ChristmasTree() {
           return create('CPU');
         });
         // 손 모델은 화면을 먼저 띄운 뒤에 받는다 — 못 받아도 트리는 자세 모델만으로 그대로 돈다
+        // 그래픽 가속으로 돌리면 일부 안드로이드 폰에서 손을 하나도 못 찾는다(오류 없이 빈 결과) — 느려도 CPU로 고정한다
         void Hands.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: HAND_URL, delegate: delegate as 'GPU' | 'CPU' },
+          baseOptions: { modelAssetPath: HAND_URL, delegate: 'CPU' },
           runningMode: 'VIDEO',
           numHands: MAX_PEOPLE,
           minHandDetectionConfidence: 0.4,
