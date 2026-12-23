@@ -8,7 +8,7 @@ import { SettlementModal } from '@/components/settlement-modal';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Toast } from '@/components/badges';
 import { HomeLink } from '@/components/home-link';
-import { CalendarIcon, CardIcon, ChartIcon, CrownIcon, TicketIcon, UsersIcon } from '@/components/icons';
+import { CalendarIcon, CardIcon, ChartIcon, CrownIcon, SparkleIcon, TicketIcon, UsersIcon } from '@/components/icons';
 import { InstallPrompt } from '@/components/install-prompt';
 import { Sheet } from '@/components/sheet';
 import { api } from '@/lib/api';
@@ -127,6 +127,7 @@ export function StartScreen({
           <MenuRow icon={<CalendarIcon />} label="생일" onClick={() => setBirthdayOpen(true)} />
           <MenuRow icon={<CardIcon />} label="뒤풀이 정산" onClick={() => setSettlementOpen(true)} />
           <MenuRow icon={<CrownIcon />} label="자체 대회" href="/admin/tournament" />
+          <MenuRow icon={<SparkleIcon />} label="크리스마스 트리" href="/admin/tree" />
         </div>
       </section>
       <div className="mt-auto flex flex-col gap-3">

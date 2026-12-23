@@ -654,6 +654,13 @@ function BoardBody({
       onClick: () => router.push('/admin/waivers'),
     },
     {
+      key: 'tree',
+      label: '크리스마스 트리',
+      // 모임 중에 세워 두고 노는 화면 — 다른 화면 이동 메뉴처럼 시트를 닫지 않고 이동한다
+      keepMenuOpen: true,
+      onClick: () => router.push('/admin/tree'),
+    },
+    {
       key: 'members',
       label: '모임원 관리',
       onClick: () => setMembersOpen(true),

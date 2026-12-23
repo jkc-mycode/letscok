@@ -12,6 +12,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@letscok/shared-types": "workspace:*",
+    "@mediapipe/tasks-vision": "1.5.0",
     "@sentry/nextjs": "^10.78.0",
     "fireworks-js": "2.10.8",
     "motion": "^12.42.2",
