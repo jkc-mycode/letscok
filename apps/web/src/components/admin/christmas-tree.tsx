@@ -100,13 +100,20 @@ function toBody(lm: NormalizedLandmark[], place: (p: NormalizedLandmark) => Poin
   const length = clamp(Math.hypot(torso.x, torso.y), shoulderW, shoulderW * 2) * 1.2;
   const top = { x: head.x + up.x * headW * 1.25, y: head.y + up.y * headW * 1.25 };
   const bottom = { x: shoulderMid.x + down.x * length, y: shoulderMid.y + down.y * length };
-  // 팔은 보이는 관절까지만 쓴다(손목이 안 보이면 팔꿈치까지)
+  // 손이 빠르게 움직이면 영상이 번져 모델이 손목을 "잘 안 보인다"고 낮게 매긴다 — 기준을 낮게 잡아야 움직이는 손을 놓치지 않는다
+  // 손끝은 더 자주 놓치므로, 안 보이면 팔꿈치 → 손목 방향으로 조금 더 뻗은 자리로 어림한다
   const arms = [
     [11, 13, 15, 19],
     [12, 14, 16, 20],
-  ].map((joints) => {
-    const seen = joints.findIndex((i) => (lm[i].visibility ?? 0) < 0.4);
-    return joints.slice(0, seen < 0 ? joints.length : seen).map((i) => place(lm[i]));
+  ].map(([shoulder, elbow, wrist, tip]) => {
+    const shown = (i: number) => (lm[i].visibility ?? 0) >= 0.15;
+    const arm = [place(lm[shoulder])];
+    if (!shown(elbow)) return arm;
+    arm.push(place(lm[elbow]));
+    if (!shown(wrist)) return arm;
+    arm.push(place(lm[wrist]));
+    arm.push(shown(tip) ? place(lm[tip]) : mix(arm[1], arm[2], 1.3));
+    return arm;
   });
   // 손을 머리 위로 들면 트리 꼭대기도 손 위까지 따라 올라간다
   const crown = top.y;
@@ -381,6 +388,7 @@ export function ChristmasTree() {
       let detectMs = 0;
       let detections = 0;
       let [shown, frames, detected] = [performance.now(), 0, 0];
+      let wrists = '';
       let previous = performance.now();
 
       const render = (now: number) => {
@@ -391,7 +399,7 @@ export function ChristmasTree() {
         if (query.has('debug') && now - shown > 1000) {
           const per = 1000 / (now - shown);
           setDebug(
-            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length}`,
+            `인식 ${detectMs.toFixed(0)}ms · 인식 ${(detected * per).toFixed(0)}회/초 · 화면 ${(frames * per).toFixed(0)}장/초 · 최대 ${quality.poses}명 · 윤곽 ${quality.masks ? '켬' : '끔'} · 영상 ${video.videoWidth}x${video.videoHeight} · 사람 ${tracks.length} · 손목 ${wrists}`,
           );
           [shown, frames, detected] = [now, 0, 0];
         }
@@ -421,6 +429,7 @@ export function ChristmasTree() {
           const found: { body: Body; shape: Shape }[] = [];
           hasMask = false;
           result.landmarks.forEach((lm, index) => {
+            if (index === 0) wrists = [15, 16].map((i) => (lm[i].visibility ?? 0).toFixed(2)).join('/');
             const body = toBody(lm, place);
             const mask = result.segmentationMasks?.[index];
             if (body && mask) {
@@ -446,6 +455,8 @@ export function ChristmasTree() {
             maskCtx.putImageData(maskImage, 0, 0);
           }
           // 가장 가까운 이전 사람과 짝지어 이어 간다 — 인식 순서가 프레임마다 바뀌어도 트리가 서로 바뀌지 않는다
+          // 인식이 느린 기기는 인식 결과가 이미 늦게 온다 — 이전 값과 덜 섞어 바로 따라가게 한다
+          const follow = lerp(0.65, 1, clamp((detectMs - 25) / 40, 0, 1));
           const free = new Set(tracks);
           const next: Track[] = [];
           for (const { body, shape } of found) {
@@ -458,8 +469,8 @@ export function ChristmasTree() {
               free.delete(match);
               // 윤곽은 프레임마다 조금씩 흔들린다 — 이전 값과 섞어 떨림을 줄인다
               const goal = {
-                centers: shape.centers.map((c, k) => mix(match.goal.centers[k], c, 0.65)),
-                halves: shape.halves.map((h, k) => lerp(match.goal.halves[k], h, 0.65)),
+                centers: shape.centers.map((c, k) => mix(match.goal.centers[k], c, follow)),
+                halves: shape.halves.map((h, k) => lerp(match.goal.halves[k], h, follow)),
               };
               next.push({ ...match, target: body, goal, missing: 0 });
             } else
@@ -526,14 +537,17 @@ export function ChristmasTree() {
           const moved = distance(track.cur.top, track.target.top) / (track.target.shoulderHalf * 2);
           const cur = (track.cur = blend(track.cur, track.target, 1 - Math.exp(-dt * lerp(14, 40, clamp(moved * 4, 0, 1)))));
           // 용수철은 걸음이 크면 튀므로 한 프레임을 잘게 나눠 계산한다
-          const steps = Math.ceil(dt / 0.012);
+          // 느린 기기에서는 출렁임을 줄이고 빨리 따라간다(늦은 인식에 용수철의 늦음이 겹치면 손을 못 따라간다)
+          const boost = lerp(1, 2.2, clamp((detectMs - 25) / 40, 0, 1));
+          const steps = Math.ceil(dt / 0.006);
           for (let step = 0; step < steps; step++) {
             const h = dt / steps;
             // 머리 쪽은 단단하게, 아래로 갈수록 무르게 — 아래쪽이 늦게 따라오며 또잉또잉 출렁인다
             track.nodes.forEach((node, k) => {
               const s = k / (ROWS - 1);
-              spring(node, track.goal.centers[k], lerp(32, 17, s), lerp(0.62, 0.34, s), h);
-              track.halfV[k] += ((track.goal.halves[k] - track.halves[k]) * 18 * 18 - track.halfV[k] * 2 * 0.45 * 18) * h;
+              spring(node, track.goal.centers[k], lerp(32, 17, s) * boost, Math.min(1, lerp(0.62, 0.34, s) * boost), h);
+              const stiff = 18 * boost;
+              track.halfV[k] += ((track.goal.halves[k] - track.halves[k]) * stiff * stiff - track.halfV[k] * 2 * Math.min(1, 0.45 * boost) * stiff) * h;
               track.halves[k] += track.halfV[k] * h;
             });
             spring(track.star, cur.top, 22, 0.2, h);
