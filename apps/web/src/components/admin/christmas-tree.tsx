@@ -4,6 +4,7 @@ import type { NormalizedLandmark, PoseLandmarker } from '@mediapipe/tasks-vision
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { BULB_COLORS, makeSprites, noise, type Sprites, TAU } from '@/components/admin/christmas-tree-sprites';
+import { OrnamentPanel, loadOrnaments, ornamentToCanvas } from '@/components/admin/christmas-tree-ornaments';
 
 // 크리스마스 트리 놀이 — 공용 태블릿·노트북 카메라 앞에 선 사람(최대 4명)의 몸에 장식 줄을 감아 트리로 꾸민다
 // 사람 인식은 브라우저 안에서만 돌고, 카메라 화면은 기기 밖으로 나가지 않는다
@@ -191,7 +192,7 @@ function toShape(
 }
 
 // pass: 'back'은 몸 뒤로 돌아간 줄(사람을 덧그리기 전에 그려 사람에게 가려진다), 'front'는 몸 앞의 줄과 장식
-function drawTree(ctx: CanvasRenderingContext2D, sprites: Sprites, track: Track, time: number, lit: boolean, dpr: number, pass: 'back' | 'front') {
+function drawTree(ctx: CanvasRenderingContext2D, sprites: Sprites, custom: HTMLCanvasElement[], track: Track, time: number, lit: boolean, dpr: number, pass: 'back' | 'front') {
   const { top, bottom, headHalf, shoulderHalf, brow, face } = track.cur;
   const { nodes, halves } = track;
   const length = distance(top, bottom);
@@ -212,9 +213,9 @@ function drawTree(ctx: CanvasRenderingContext2D, sprites: Sprites, track: Track,
     // depth > 0 이면 몸 앞쪽, depth < 0 이면 몸 뒤쪽
     const depth = Math.cos(angle);
     if (pass === 'front' ? depth < -0.08 : depth > 0.08 || item.kind === 'bulb' || item.kind === 'ornament' || item.kind === 'pearl') continue;
-    // 얼굴 높이에서는 초록 줄 하나만 가늘게 감아 얼굴이 줄 사이로 보이게 한다
+    // 얼굴 높이에서는 초록 줄 두 가닥만 가늘게 감아 얼굴이 줄 사이로 보이게 한다(구슬 줄은 뺀다)
     const onFace = item.s < face && item.s >= brow - 0.02;
-    if (onFace && (item.kind === 'pearl' || item.offset === Math.PI)) continue;
+    if (onFace && item.kind === 'pearl') continue;
     // 그 높이의 윤곽(위아래 두 높이 사이를 잇는다) — 마디가 늦게 따라오면 트리가 휘고 늘어난다
     const f = item.s * (ROWS - 1);
     const i = Math.min(Math.floor(f), ROWS - 2);
@@ -240,11 +241,13 @@ function drawTree(ctx: CanvasRenderingContext2D, sprites: Sprites, track: Track,
       stamp(sprites.bulbs[color], x, y, size * 0.9);
     } else if (item.kind === 'ornament') {
       if (depth < 0.15) continue;
-      const r = thick * (onFace ? 0.9 : 1.2 + noise(item.n) * 0.9) * (0.8 + 0.2 * depth);
+      // 넣은 장식이 있으면 장식 둘 중 하나는 그것으로 단다(잘 보이게 조금 크게)
+      const mine = custom.length > 0 && item.n % 2 === 0 ? custom[(item.n >> 1) % custom.length] : null;
+      const r = thick * (onFace ? 0.9 : 1.2 + noise(item.n) * 0.9) * (0.8 + 0.2 * depth) * (mine ? 1.35 : 1);
       // 매달린 장식은 트리가 움직이는 반대쪽으로 늦게 딸려 오며 흔들린다
       const vx = lerp(a.v.x, b.v.x, f - i);
       const sway = clamp(-vx / (shoulderHalf * 10), -0.7, 0.7) + Math.sin(time * 1.5 + item.n) * 0.1;
-      const image = sprites.ornaments[(noise(item.n + 9) * sprites.ornaments.length) | 0];
+      const image = mine ?? sprites.ornaments[(noise(item.n + 9) * sprites.ornaments.length) | 0];
       stamp(image, x - vx * 0.035, y + r * 0.8, r * 2.2, sway);
     } else {
       // 줄이 뻗는 방향으로 토막을 눕힌다. 가장자리와 뒤쪽은 어둡게 해 둥근 느낌을 낸다
@@ -280,6 +283,21 @@ export function ChristmasTree() {
   const [error, setError] = useState('');
   const [people, setPeople] = useState(0);
   const [canFullscreen, setCanFullscreen] = useState(false);
+  // 사진을 넣어 만든 장식 — 그리기 루프는 캔버스로 바꿔 둔 customRef를 읽는다
+  const [ornaments, setOrnaments] = useState<string[]>([]);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const customRef = useRef<HTMLCanvasElement[]>([]);
+
+  useEffect(() => setOrnaments(loadOrnaments()), []);
+  useEffect(() => {
+    let stale = false;
+    void Promise.all(ornaments.map(ornamentToCanvas)).then((list) => {
+      if (!stale) customRef.current = list.filter((canvas) => canvas !== null);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [ornaments]);
 
   useEffect(() => {
     setCanFullscreen(Boolean(document.documentElement.requestFullscreen));
@@ -475,7 +493,7 @@ export function ChristmasTree() {
             });
             spring(track.star, cur.top, 22, 0.2, h);
           }
-          drawTree(ctx, sprites, track, time, lit, dpr, 'back');
+          drawTree(ctx, sprites, customRef.current, track, time, lit, dpr, 'back');
         }
         // 몸 뒤로 돌아간 줄 위에 사람만 다시 그린다 — 줄이 몸을 실제로 감은 것처럼 보인다
         if (hasMask) {
@@ -495,7 +513,7 @@ export function ChristmasTree() {
           }
           ctx.drawImage(person, 0, 0, cw, ch);
         }
-        for (const track of tracks) drawTree(ctx, sprites, track, time, lit, dpr, 'front');
+        for (const track of tracks) drawTree(ctx, sprites, customRef.current, track, time, lit, dpr, 'front');
         ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
         for (const flake of snow) {
           flake.y += flake.speed * dt;
@@ -559,12 +577,18 @@ export function ChristmasTree() {
           <button type="button" onClick={toggleLights} className={chip}>
             {lightsOn ? '전구 끄기' : '전구 켜기 💡'}
           </button>
+          <button type="button" onClick={() => setPanelOpen((open) => !open)} className={chip}>
+            장식 넣기 🖼️
+          </button>
           {canFullscreen && (
             <button type="button" onClick={toggleFullscreen} className={chip}>
               전체 화면
             </button>
           )}
         </div>
+      )}
+      {status === 'ready' && panelOpen && (
+        <OrnamentPanel wasmUrl={WASM_URL} ornaments={ornaments} onChange={setOrnaments} onClose={() => setPanelOpen(false)} />
       )}
     </main>
   );
