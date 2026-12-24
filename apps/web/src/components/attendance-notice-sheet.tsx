@@ -160,7 +160,7 @@ export function AttendanceNoticeSheet({ onClose }: { onClose: () => void }) {
         },
       });
       setIssued(waivers);
-      setIssueNote({ ok: true, text: `하루 면제 ${picked.mvps.length}명, 1개 면제 ${picked.regulars.length}명에게 발급했어요` });
+      setIssueNote({ ok: true, text: `하루 면제 ${picked.mvps.length}명, 콕 1개 면제 ${picked.regulars.length}명에게 발급했어요` });
     } catch (e) {
       setIssueNote({ ok: false, text: e instanceof ApiError ? e.message : '발급하지 못했습니다.' });
     } finally {
